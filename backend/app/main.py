@@ -1,8 +1,11 @@
+import os
+import shutil
 from datetime import datetime
 from typing import Optional
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import FastAPI, HTTPException, Query, UploadFile, File, Form
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import Response
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from app.services.ml_service import analyze_sensor_reading
@@ -37,6 +40,12 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+# Directory for uploaded repair receipts, invoices, and inspection photos
+UPLOAD_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "uploads"))
+os.makedirs(UPLOAD_DIR, exist_ok=True)
+app.mount("/uploads", StaticFiles(directory=UPLOAD_DIR), name="uploads")
+
+
 # --- Request Schemas ---
 class SensorInput(BaseModel):
     air_temperature: float
@@ -46,6 +55,7 @@ class SensorInput(BaseModel):
     tool_wear: float
     machine_name: Optional[str] = "Simulated Asset"
 
+
 class RepairConfirmationInput(BaseModel):
     status: str  # "Pending" | "In Progress" | "Completed"
     confirmed_by: Optional[str] = None
@@ -53,10 +63,12 @@ class RepairConfirmationInput(BaseModel):
     notes: Optional[str] = None
     proof_image_url: Optional[str] = None
 
+
 class DispatchInput(BaseModel):
     machine_id: str
     tech_id: str
     issue_summary: str
+
 
 class FeedbackInput(BaseModel):
     machine_id: str
@@ -64,16 +76,19 @@ class FeedbackInput(BaseModel):
     helpful: bool
     comment: str
 
+
 # --- API Endpoints ---
 
 @app.get("/")
 def root():
     return {"status": "online", "service": "SentiNova AI Backend"}
 
+
 @app.get("/api/dashboard")
 def read_dashboard():
     """Returns all KPIs, prioritized machines, Digital Twin telemetry, trends, repairs, tasks & technicians."""
     return get_dashboard_summary()
+
 
 @app.post("/api/simulate")
 def simulate_what_if(payload: SensorInput):
@@ -88,6 +103,7 @@ def simulate_what_if(payload: SensorInput):
     analysis = analyze_sensor_reading(sensors)
     guide = generate_expertise_guide(payload.machine_name, analysis)
     return {"analysis": analysis, "expertise_guide": guide}
+
 
 @app.post("/api/machines/{machine_id}/telemetry")
 def update_machine_telemetry(machine_id: str, payload: SensorInput):
@@ -105,7 +121,7 @@ def update_machine_telemetry(machine_id: str, payload: SensorInput):
                 "time": datetime.now().strftime("%H:%M:%S"),
                 "air_temp": payload.air_temperature,
                 "process_temp": payload.process_temperature,
-                "rpm": payload.rotational_speed,
+                "rpm": int(round(payload.rotational_speed)),
                 "torque": payload.torque,
                 "power": round((payload.torque * payload.rotational_speed) / 9549.0, 2),
                 "vibration": round(1.2 + (payload.torque / 25.0), 2),
@@ -115,9 +131,10 @@ def update_machine_telemetry(machine_id: str, payload: SensorInput):
             return {"message": f"Telemetry updated for {machine_id}"}
     raise HTTPException(status_code=404, detail="Machine not found")
 
+
 @app.patch("/api/repairs/{repair_id}")
 def update_repair_status_and_proof(repair_id: str, payload: RepairConfirmationInput):
-    """Features #13 & #14: Updates repair completion status and logs technician confirmation proof."""
+    """Features #13 & #14: Updates repair completion status and logs technician confirmation proof (JSON)."""
     for rep in REPAIR_LOGS:
         if rep["repair_id"] == repair_id:
             rep["status"] = payload.status
@@ -127,12 +144,57 @@ def update_repair_status_and_proof(repair_id: str, payload: RepairConfirmationIn
                     "parts_replaced": payload.parts_replaced or "Standard Service Kit",
                     "notes": payload.notes or "Verified operational parameters within nominal bounds.",
                     "proof_image_url": payload.proof_image_url or "https://placehold.co/400x220/0f172a/22c55e?text=Repair+Verified",
+                    "proof_file_name": None,
                     "timestamp": datetime.now().strftime("%Y-%m-%d %H:%M"),
                 }
             if mongo_db is not None:
                 mongo_db["repairs"].update_one({"repair_id": repair_id}, {"$set": rep}, upsert=True)
             return {"message": "Repair updated", "repair": rep}
     raise HTTPException(status_code=404, detail="Repair record not found")
+
+
+@app.post("/api/repairs/{repair_id}/complete")
+async def complete_repair_with_file_proof(
+    repair_id: str,
+    confirmed_by: str = Form(...),
+    parts_replaced: str = Form("Standard Service Kit"),
+    notes: str = Form(""),
+    proof_file: Optional[UploadFile] = File(None),
+):
+    """Completes a repair ticket and saves an uploaded receipt, invoice, or photo proof (PDF/PNG/JPG)."""
+    for rep in REPAIR_LOGS:
+        if rep["repair_id"] == repair_id:
+            file_url = None
+            file_name = None
+
+            if proof_file and proof_file.filename:
+                timestamp_prefix = datetime.now().strftime("%Y%m%d_%H%M%S")
+                clean_filename = os.path.basename(proof_file.filename).replace(" ", "_")
+                saved_name = f"{repair_id}_{timestamp_prefix}_{clean_filename}"
+                dest_path = os.path.join(UPLOAD_DIR, saved_name)
+                with open(dest_path, "wb") as buffer:
+                    shutil.copyfileobj(proof_file.file, buffer)
+                file_url = f"/uploads/{saved_name}"
+                file_name = proof_file.filename
+
+            rep["status"] = "Completed"
+            rep["technician"] = confirmed_by or rep["technician"]
+            rep["proof"] = {
+                "confirmed_by": confirmed_by or rep["technician"],
+                "parts_replaced": parts_replaced or "Standard Service Kit",
+                "notes": notes or "Verified operational parameters within nominal bounds.",
+                "proof_image_url": file_url,
+                "proof_file_name": file_name,
+                "timestamp": datetime.now().strftime("%Y-%m-%d %H:%M"),
+            }
+
+            if mongo_db is not None:
+                mongo_db["repairs"].update_one({"repair_id": repair_id}, {"$set": rep}, upsert=True)
+
+            return {"message": "Repair completed with proof", "repair": rep}
+
+    raise HTTPException(status_code=404, detail="Repair record not found")
+
 
 @app.post("/api/dispatch")
 def dispatch_nearest_technician(payload: DispatchInput):
@@ -156,6 +218,7 @@ def dispatch_nearest_technician(payload: DispatchInput):
     REPAIR_LOGS.insert(0, new_ticket)
     return {"message": f"Dispatched {tech['name']} (ETA {tech['eta_minutes']} mins) to {machine['name']}", "ticket": new_ticket}
 
+
 @app.patch("/api/tasks/{task_id}/toggle")
 def toggle_due_task(task_id: str):
     """Feature #11: Marks Today's Due Tasks complete/incomplete."""
@@ -164,6 +227,7 @@ def toggle_due_task(task_id: str):
             task["done"] = not task["done"]
             return {"task": task}
     raise HTTPException(status_code=404, detail="Task not found")
+
 
 @app.post("/api/feedback")
 def submit_engineer_feedback(payload: FeedbackInput):

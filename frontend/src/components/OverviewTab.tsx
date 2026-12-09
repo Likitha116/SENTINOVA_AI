@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useMemo } from 'react';
 import { Zap, Search, AlertTriangle, Box, FileText } from 'lucide-react';
 import {
   ResponsiveContainer, AreaChart, Area, XAxis, YAxis, Tooltip,
@@ -15,6 +15,9 @@ interface OverviewTabProps {
   showToast: (msg: string) => void;
 }
 
+const CRITICAL_RISK_THRESHOLD = 70;
+const WARNING_RISK_THRESHOLD = 35;
+
 export default function OverviewTab({
   data,
   selectedMachine,
@@ -28,21 +31,90 @@ export default function OverviewTab({
   const [trendMetric, setTrendMetric] = useState<'torque' | 'power' | 'vibration' | 'air_temp' | 'process_temp'>('torque');
 
   const metricConfig = {
-    torque: { label: 'Torque (Nm)', color: '#0f172a', limit: 50, unit: 'Nm' },
-    power: { label: 'Power (kW)', color: '#d97706', limit: 15, unit: 'kW' },
-    vibration: { label: 'Vibration (mm/s)', color: '#dc2626', limit: 3.0, unit: 'mm/s' },
-    air_temp: { label: 'Air Temp (K)', color: '#0284c7', limit: 302, unit: 'K' },
-    process_temp: { label: 'Process Temp (K)', color: '#7c3aed', limit: 311.5, unit: 'K' },
+    torque: {
+      label: 'Torque (Nm)',
+      shortLabel: 'Torque',
+      healthyBadge: '30–45 Nm',
+      rangesSummary: 'Healthy: 30–45 Nm • Warning: 45–52 Nm • Critical: >52 Nm',
+      color: '#0f172a',
+      limit: 50,
+      unit: 'Nm',
+    },
+    power: {
+      label: 'Power (kW)',
+      shortLabel: 'Power',
+      healthyBadge: '4.5–8.5 kW',
+      rangesSummary: 'Healthy: 4.5–8.5 kW • Warning: 8.5–15 kW • Critical: >15 kW',
+      color: '#d97706',
+      limit: 15,
+      unit: 'kW',
+    },
+    vibration: {
+      label: 'Vibration (mm/s)',
+      shortLabel: 'Vibration',
+      healthyBadge: '0.4–1.8 mm/s',
+      rangesSummary: 'Healthy: 0.4–1.8 mm/s • Warning: 1.8–3.0 mm/s • Critical: >3.0 mm/s',
+      color: '#dc2626',
+      limit: 3.0,
+      unit: 'mm/s',
+    },
+    air_temp: {
+      label: 'Air Temp (K)',
+      shortLabel: 'Air Temp',
+      healthyBadge: '296–301 K',
+      rangesSummary: 'Healthy: 296–301 K • Warning: 301–303 K • Critical: >303 K',
+      color: '#0284c7',
+      limit: 302,
+      unit: 'K',
+    },
+    process_temp: {
+      label: 'Process Temp (K)',
+      shortLabel: 'Proc Temp',
+      healthyBadge: '306–310.5 K',
+      rangesSummary: 'Healthy: 306–310.5 K • Warning: 310.5–312 K • Critical: >312 K',
+      color: '#7c3aed',
+      limit: 311.5,
+      unit: 'K',
+    },
   }[trendMetric];
 
+  const getRiskScore = (m: any): number => {
+    return Number(m?.analysis?.failure_probability ?? m?.analysis?.anomaly_risk_score ?? 0);
+  };
+
+  const getPriorityTier = (m: any): 'Critical' | 'Warning' | 'Healthy' => {
+    const risk = getRiskScore(m);
+    if (risk >= CRITICAL_RISK_THRESHOLD || m?.analysis?.status === 'Critical' || m?.analysis?.status === 'CRITICAL') {
+      return 'Critical';
+    }
+    if (
+      risk >= WARNING_RISK_THRESHOLD ||
+      m?.analysis?.is_anomaly ||
+      m?.analysis?.status === 'Warning' ||
+      m?.analysis?.status === 'WARNING'
+    ) {
+      return 'Warning';
+    }
+    return 'Healthy';
+  };
+
+  // Sort machines by Anomaly Risk Score (highest priority first)
+  const rankedMachines = useMemo(() => {
+    return [...(data?.machines || [])].sort((a: any, b: any) => getRiskScore(b) - getRiskScore(a));
+  }, [data?.machines]);
+
   const filteredMachines = anomalyOnly
-    ? data.machines.filter((m: any) => m.analysis.is_anomaly || m.analysis.status !== 'Healthy')
-    : data.machines;
+    ? rankedMachines.filter((m: any) => getPriorityTier(m) !== 'Healthy')
+    : rankedMachines;
+
+  const criticalCount = rankedMachines.filter((m: any) => getPriorityTier(m) === 'Critical').length;
+  const warningCount = rankedMachines.filter((m: any) => getPriorityTier(m) === 'Warning').length;
+  const healthyCount = rankedMachines.filter((m: any) => getPriorityTier(m) === 'Healthy').length;
 
   const donutData = [
-    { name: 'Healthy', value: data.kpis.healthy, color: '#16a34a' },
-    { name: 'Warning', value: data.kpis.warning, color: '#ca8a04' },
-    { name: 'Critical', value: data.kpis.critical, color: '#dc2626' },
+    { name: 'Healthy', value: healthyCount, color: '#16a34a' },
+    { name: 'Warning', value: warningCount, color: '#ca8a04' },
+    { name: 'Critical', value: criticalCount, color: '#dc2626' },
   ];
 
   const tooltipStyle = {
@@ -75,50 +147,60 @@ export default function OverviewTab({
             </div>
           </div>
           <div className="flex justify-around text-xs font-medium pt-3 border-t border-stone-100">
-            <span className="text-green-600">● Healthy ({data.kpis.healthy})</span>
-            <span className="text-yellow-600">● Warning ({data.kpis.warning})</span>
-            <span className="text-red-600">● Critical ({data.kpis.critical})</span>
+            <span className="text-green-600">● Healthy ({healthyCount})</span>
+            <span className="text-yellow-600">● Warning ({warningCount})</span>
+            <span className="text-red-600">● Critical ({criticalCount})</span>
           </div>
         </div>
 
         <div className="lg:col-span-2 bg-white border border-stone-200 rounded-xl p-5">
-          <div className="flex flex-wrap justify-between items-center gap-2 mb-3">
+          <div className="flex flex-wrap justify-between items-start gap-2 mb-3">
             <div>
               <h2 className="text-sm font-semibold text-zinc-900">
                 Sensor Trends — {selectedMachine.name} ({selectedMachine.id})
               </h2>
-              <p className="text-[11px] text-stone-500">
-                Showing <strong>{metricConfig.label}</strong> • Dashed line = Safe Limit ({metricConfig.limit} {metricConfig.unit})
+              <p className="text-[11px] text-stone-500 mt-0.5 tabular-nums">
+                Showing <strong>{metricConfig.label}</strong> • {metricConfig.rangesSummary}
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              <div className="flex bg-stone-100 p-0.5 rounded-lg border border-stone-200">
+              <div className="flex flex-wrap bg-stone-100 p-1 rounded-xl border border-stone-200 gap-1">
                 {([
-                  ['torque', 'Torque'],
-                  ['power', 'Power'],
-                  ['vibration', 'Vibration'],
-                  ['air_temp', 'Air Temp'],
-                  ['process_temp', 'Proc Temp'],
-                ] as const).map(([key, lbl]) => (
-                  <button
-                    key={key}
-                    onClick={() => setTrendMetric(key)}
-                    className={`px-2 py-1 rounded-md text-[11px] font-semibold transition cursor-pointer ${
-                      trendMetric === key ? 'bg-zinc-900 text-white' : 'text-stone-600 hover:text-zinc-900'
-                    }`}
-                  >
-                    {lbl}
-                  </button>
-                ))}
+                  ['torque', 'Torque', '30–45 Nm'],
+                  ['power', 'Power', '4.5–8.5 kW'],
+                  ['vibration', 'Vibration', '0.4–1.8 mm/s'],
+                  ['air_temp', 'Air Temp', '296–301 K'],
+                  ['process_temp', 'Proc Temp', '306–310.5 K'],
+                ] as const).map(([key, lbl, rangeVal]) => {
+                  const active = trendMetric === key;
+                  return (
+                    <button
+                      key={key}
+                      onClick={() => setTrendMetric(key)}
+                      className={`px-2.5 py-1 rounded-lg text-left transition cursor-pointer flex flex-col ${
+                        active ? 'bg-zinc-900 text-white' : 'text-stone-600 hover:text-zinc-900 hover:bg-white/70'
+                      }`}
+                    >
+                      <span className="text-[11px] font-semibold leading-tight">{lbl}</span>
+                      <span
+                        className={`text-[9.5px] tabular-nums leading-tight mt-0.5 ${
+                          active ? 'text-emerald-300 font-medium' : 'text-stone-400'
+                        }`}
+                      >
+                        {rangeVal}
+                      </span>
+                    </button>
+                  );
+                })}
               </div>
               <select
                 value={selectedMachine.id}
                 onChange={(e) => setSelectedMachineId(e.target.value)}
-                className="rounded-lg border border-stone-300 bg-stone-50 px-2.5 py-1 text-xs font-medium text-zinc-800"
+                className="rounded-lg border border-stone-300 bg-stone-50 px-2.5 py-1.5 text-xs font-medium text-zinc-800"
               >
-                {data.machines.map((m: any) => (
+                {rankedMachines.map((m: any) => (
                   <option key={m.id} value={m.id}>
-                    {m.id} — {m.name}
+                    {m.id} — {m.name} ({getRiskScore(m).toFixed(0)}% risk)
                   </option>
                 ))}
               </select>
@@ -165,17 +247,19 @@ export default function OverviewTab({
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        {/* Left Queue with Anomaly Detected Filter Toggle */}
+        {/* Left Queue Ranked by Anomaly Risk Score */}
         <div className="lg:col-span-4 bg-white border border-stone-200 rounded-xl p-4 space-y-3 h-fit">
           <div className="flex items-center justify-between gap-2">
-            <h2 className="text-sm font-semibold text-zinc-900">
-              Machine Queue ({filteredMachines.length})
-            </h2>
+            <div>
+              <h2 className="text-sm font-semibold text-zinc-900">
+                Machine Queue ({filteredMachines.length})
+              </h2>
+              <p className="text-[10px] text-stone-400">Sorted by Anomaly Risk Score</p>
+            </div>
 
-            {/* Anomaly Detected Filter Toggle */}
             <button
               onClick={() => setAnomalyOnly(!anomalyOnly)}
-              className={`inline-flex items-center gap-1.5 text-[11px] font-bold px-2.5 py-1 rounded-full border transition ${
+              className={`inline-flex items-center gap-1.5 text-[11px] font-bold px-2.5 py-1 rounded-full border transition cursor-pointer ${
                 anomalyOnly
                   ? 'bg-red-600 text-white border-red-600'
                   : 'bg-stone-100 text-stone-700 border-stone-300 hover:bg-stone-200'
@@ -187,8 +271,12 @@ export default function OverviewTab({
           </div>
 
           <div className="space-y-2.5 max-h-[600px] overflow-y-auto pr-1">
-            {filteredMachines.map((m: any) => {
-              const hasAnomaly = m.analysis.is_anomaly || m.analysis.status !== 'Healthy';
+            {filteredMachines.map((m: any, idx: number) => {
+              const riskScore = getRiskScore(m);
+              const priorityTier = getPriorityTier(m);
+              const isCriticalPriority = priorityTier === 'Critical';
+              const hasAnomaly = priorityTier !== 'Healthy';
+
               return (
                 <div
                   key={m.id}
@@ -196,19 +284,41 @@ export default function OverviewTab({
                   className={`cursor-pointer w-full text-left p-3 rounded-lg border transition ${
                     selectedMachine.id === m.id
                       ? 'bg-stone-100/90 border-zinc-900 ring-1 ring-zinc-900/15'
+                      : isCriticalPriority
+                      ? 'bg-red-50/30 border-red-200/80 hover:border-red-300'
                       : 'bg-stone-50/60 border-stone-200 hover:bg-stone-50 hover:border-stone-300'
                   }`}
                 >
                   <div className="flex justify-between items-center gap-2">
-                    <span className="font-semibold text-sm text-zinc-900">{m.name}</span>
-                    <span className={`text-[11px] font-semibold px-2 py-0.5 rounded-full border ${statusBadge(m.analysis.status)}`}>
-                      {m.analysis.status}
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      {isCriticalPriority && (
+                        <span className="shrink-0 text-[10px] font-bold px-1.5 py-0.5 rounded bg-red-600 text-white tabular-nums">
+                          P{idx + 1}
+                        </span>
+                      )}
+                      <span className="font-semibold text-sm text-zinc-900 truncate">{m.name}</span>
+                    </div>
+                    <span className={`shrink-0 text-[11px] font-semibold px-2 py-0.5 rounded-full border ${statusBadge(priorityTier)}`}>
+                      {isCriticalPriority ? 'Critical Priority' : priorityTier}
                     </span>
                   </div>
 
                   <div className="flex justify-between items-center text-xs text-stone-600 mt-2 tabular-nums">
                     <span>Health: <strong className="text-zinc-900">{m.analysis.health_score}/100</strong></span>
-                    <span>Fail Risk: <strong className="text-red-600">{m.analysis.failure_probability}%</strong></span>
+                    <span>
+                      Anomaly Risk:{' '}
+                      <strong
+                        className={
+                          isCriticalPriority
+                            ? 'text-red-600'
+                            : priorityTier === 'Warning'
+                            ? 'text-yellow-700'
+                            : 'text-green-700'
+                        }
+                      >
+                        {riskScore}%
+                      </strong>
+                    </span>
                   </div>
 
                   <div className="mt-2 flex flex-wrap items-center justify-between gap-1.5">
@@ -226,7 +336,7 @@ export default function OverviewTab({
                           e.stopPropagation();
                           onOpenDigitalTwin(m.id);
                         }}
-                        className="inline-flex items-center gap-1 text-[11px] font-bold text-white bg-zinc-900 hover:bg-zinc-700 px-2.5 py-1 rounded transition"
+                        className="inline-flex items-center gap-1 text-[11px] font-bold text-white bg-zinc-900 hover:bg-zinc-700 px-2.5 py-1 rounded transition cursor-pointer"
                       >
                         <Box className="w-3 h-3" /> Inspect in Twin →
                       </button>
@@ -243,7 +353,12 @@ export default function OverviewTab({
           <div className="bg-white border border-stone-200 rounded-xl p-5">
             <div className="flex flex-wrap justify-between items-center gap-3 mb-4">
               <div>
-                <span className="text-[11px] uppercase tracking-wider text-stone-500 font-bold">Live IIoT Telemetry</span>
+                <div className="flex items-center gap-2">
+                  <span className="text-[11px] uppercase tracking-wider text-stone-500 font-bold">Live IIoT Telemetry</span>
+                  <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border tabular-nums ${statusBadge(getPriorityTier(selectedMachine))}`}>
+                    Risk Score: {getRiskScore(selectedMachine)}%
+                  </span>
+                </div>
                 <h3 className="text-lg font-bold text-zinc-900">{selectedMachine.name} — {selectedMachine.bay}</h3>
               </div>
               <div className="flex items-center gap-2.5">
@@ -283,22 +398,27 @@ export default function OverviewTab({
               <div className="p-3 rounded-lg bg-white border border-stone-200 text-center">
                 <div className="text-[11px] font-medium text-stone-500">Air Temp</div>
                 <div className="text-base font-bold text-zinc-900 mt-1">{selectedMachine.sensors.air_temperature} K</div>
+                <div className="text-[10px] text-emerald-700 mt-0.5">296–301 K</div>
               </div>
               <div className="p-3 rounded-lg bg-white border border-stone-200 text-center">
                 <div className="text-[11px] font-medium text-stone-500">Process Temp</div>
                 <div className="text-base font-bold text-yellow-700 mt-1">{selectedMachine.sensors.process_temperature} K</div>
+                <div className="text-[10px] text-emerald-700 mt-0.5">306–310.5 K</div>
               </div>
               <div className="p-3 rounded-lg bg-white border border-stone-200 text-center">
                 <div className="text-[11px] font-medium text-stone-500">Spindle RPM</div>
                 <div className="text-base font-bold text-zinc-900 mt-1">{selectedMachine.sensors.rotational_speed}</div>
+                <div className="text-[10px] text-emerald-700 mt-0.5">1420–1650 rpm</div>
               </div>
               <div className="p-3 rounded-lg bg-white border border-stone-200 text-center">
                 <div className="text-[11px] font-medium text-stone-500">Torque Load</div>
                 <div className="text-base font-bold text-red-600 mt-1">{selectedMachine.sensors.torque} Nm</div>
+                <div className="text-[10px] text-emerald-700 mt-0.5">30–45 Nm</div>
               </div>
               <div className="p-3 rounded-lg bg-white border border-stone-200 text-center">
                 <div className="text-[11px] font-medium text-stone-500">Tool Wear</div>
                 <div className="text-base font-bold text-stone-800 mt-1">{selectedMachine.sensors.tool_wear} min</div>
+                <div className="text-[10px] text-emerald-700 mt-0.5">0–135 min</div>
               </div>
             </div>
 

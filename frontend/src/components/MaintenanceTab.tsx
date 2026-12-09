@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import {
   Clock, DollarSign, Wrench, PhoneCall, Mail, FileCheck,
-  ClipboardList, MessageSquare, StickyNote
+  ClipboardList, MessageSquare, StickyNote, Upload, Paperclip, ExternalLink, X
 } from 'lucide-react';
 import { ResponsiveContainer, AreaChart, Area, XAxis, YAxis, Tooltip } from 'recharts';
 
@@ -25,11 +25,12 @@ export default function MaintenanceTab({
   setNotepad,
 }: MaintenanceTabProps) {
   const [proofModalRepair, setProofModalRepair] = useState<any>(null);
+  const [receiptFile, setReceiptFile] = useState<File | null>(null);
+  const [isUploading, setIsUploading] = useState<boolean>(false);
   const [proofForm, setProofForm] = useState({
     confirmed_by: '',
     parts_replaced: '',
     notes: '',
-    proof_image_url: 'https://placehold.co/400x220/f5f5f4/16a34a?text=Verified+Maintenance+Proof',
   });
   const [feedbackForm, setFeedbackForm] = useState({
     engineer_name: 'Ramesh Kumar',
@@ -52,17 +53,52 @@ export default function MaintenanceTab({
     fetchDashboard();
   };
 
+  const openProofModal = (repair: any) => {
+    setProofModalRepair(repair);
+    setReceiptFile(null);
+    setProofForm({
+      confirmed_by: repair.proof?.confirmed_by || repair.technician || '',
+      parts_replaced: repair.proof?.parts_replaced || '',
+      notes: repair.proof?.notes || '',
+    });
+  };
+
   const handleCompleteRepair = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!proofModalRepair) return;
-    await fetch(`${API_BASE}/api/repairs/${proofModalRepair.repair_id}`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ status: 'Completed', ...proofForm }),
-    });
-    setProofModalRepair(null);
-    showToast(`Repair ${proofModalRepair.repair_id} marked Completed with verification proof.`);
-    fetchDashboard();
+    setIsUploading(true);
+
+    try {
+      const formData = new FormData();
+      formData.append('confirmed_by', proofForm.confirmed_by);
+      formData.append('parts_replaced', proofForm.parts_replaced || 'Standard Service Kit');
+      formData.append('notes', proofForm.notes);
+      if (receiptFile) {
+        formData.append('proof_file', receiptFile);
+      }
+
+      const res = await fetch(`${API_BASE}/api/repairs/${proofModalRepair.repair_id}/complete`, {
+        method: 'POST',
+        body: formData,
+      });
+
+      if (!res.ok) {
+        throw new Error(`Upload failed (${res.status})`);
+      }
+
+      setProofModalRepair(null);
+      setReceiptFile(null);
+      showToast(
+        receiptFile
+          ? `Repair ${proofModalRepair.repair_id} verified with receipt (${receiptFile.name}).`
+          : `Repair ${proofModalRepair.repair_id} marked Completed with verification proof.`
+      );
+      fetchDashboard();
+    } catch (err: any) {
+      showToast(err?.message || 'Failed to save proof & receipt.');
+    } finally {
+      setIsUploading(false);
+    }
   };
 
   const handleToggleTask = async (taskId: string) => {
@@ -167,7 +203,7 @@ export default function MaintenanceTab({
                   </div>
                   <button
                     onClick={() => handleDispatch(t.tech_id)}
-                    className="px-2.5 py-1 rounded bg-zinc-900 hover:bg-zinc-800 text-white font-semibold text-[11px]"
+                    className="px-2.5 py-1 rounded bg-zinc-900 hover:bg-zinc-800 text-white font-semibold text-[11px] cursor-pointer"
                   >
                     Dispatch to {selectedMachine.id}
                   </button>
@@ -180,7 +216,7 @@ export default function MaintenanceTab({
 
       <div className="bg-white border border-stone-200 rounded-xl p-5 space-y-3">
         <h3 className="text-sm font-semibold text-zinc-900 flex items-center gap-1.5">
-          <FileCheck className="w-4 h-4 text-zinc-800" /> Recent Service & Repair Logs (Status & Confirmation Proof)
+          <FileCheck className="w-4 h-4 text-zinc-800" /> Recent Service &amp; Repair Logs (Status &amp; Confirmation Proof)
         </h3>
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
@@ -191,48 +227,82 @@ export default function MaintenanceTab({
                 <th className="px-3">Issue</th>
                 <th className="px-3">Technician</th>
                 <th className="px-3">Status</th>
-                <th className="px-3">Confirmation Proof</th>
+                <th className="px-3">Confirmation Proof &amp; Receipt</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-stone-200">
-              {data.repair_logs.map((r: any) => (
-                <tr key={r.repair_id} className="hover:bg-stone-50/80">
-                  <td className="py-2.5 px-3 font-mono font-semibold text-zinc-900">{r.repair_id}</td>
-                  <td className="px-3 font-semibold text-zinc-900">{r.machine_name}</td>
-                  <td className="px-3 text-stone-600">{r.issue}</td>
-                  <td className="px-3 text-stone-700">{r.technician}</td>
-                  <td className="px-3">
-                    <span
-                      className={`px-2 py-0.5 rounded-full text-[11px] font-semibold border ${
-                        r.status === 'Completed'
-                          ? 'bg-green-50 text-green-700 border-green-200'
-                          : r.status === 'In Progress'
-                          ? 'bg-yellow-50 text-yellow-800 border-yellow-200'
-                          : 'bg-stone-100 text-stone-600 border-stone-200'
-                      }`}
-                    >
-                      {r.status}
-                    </span>
-                  </td>
-                  <td className="px-3">
-                    {r.proof ? (
-                      <div className="text-[11px] font-medium text-green-700">
-                        ✓ Verified by {r.proof.confirmed_by} ({r.proof.parts_replaced})
-                      </div>
-                    ) : (
-                      <button
-                        onClick={() => {
-                          setProofModalRepair(r);
-                          setProofForm({ ...proofForm, confirmed_by: r.technician });
-                        }}
-                        className="px-2.5 py-1 rounded bg-green-600 hover:bg-green-700 text-white font-semibold text-[11px]"
+              {data.repair_logs.map((r: any) => {
+                const fileUrl = r.proof?.proof_image_url;
+                const fileName = r.proof?.proof_file_name;
+
+                return (
+                  <tr key={r.repair_id} className="hover:bg-stone-50/80">
+                    <td className="py-2.5 px-3 font-mono font-semibold text-zinc-900">{r.repair_id}</td>
+                    <td className="px-3 font-semibold text-zinc-900">{r.machine_name}</td>
+                    <td className="px-3 text-stone-600">{r.issue}</td>
+                    <td className="px-3 text-stone-700">{r.technician}</td>
+                    <td className="px-3">
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[11px] font-semibold border ${
+                          r.status === 'Completed'
+                            ? 'bg-green-50 text-green-700 border-green-200'
+                            : r.status === 'In Progress'
+                            ? 'bg-yellow-50 text-yellow-800 border-yellow-200'
+                            : 'bg-stone-100 text-stone-600 border-stone-200'
+                        }`}
                       >
-                        Complete & Upload Proof
-                      </button>
-                    )}
-                  </td>
-                </tr>
-              ))}
+                        {r.status}
+                      </span>
+                    </td>
+                    <td className="px-3">
+                      {r.proof ? (
+                        <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                          <span className="font-medium text-green-700">
+                            ✓ Verified by {r.proof.confirmed_by} ({r.proof.parts_replaced})
+                          </span>
+                          {fileUrl ? (
+                            <a
+                              href={fileUrl.startsWith('http') ? fileUrl : `${API_BASE}${fileUrl}`}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-stone-100 hover:bg-stone-200 text-zinc-800 border border-stone-300 font-semibold transition"
+                            >
+                              <Paperclip className="w-3 h-3" />
+                              {fileName || 'View Receipt'}
+                              <ExternalLink className="w-2.5 h-2.5" />
+                            </a>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => openProofModal(r)}
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-stone-100 hover:bg-stone-200 text-zinc-800 border border-stone-300 font-semibold transition cursor-pointer"
+                            >
+                              <Paperclip className="w-3 h-3" /> + Add Receipt
+                            </button>
+                          )}
+                        </div>
+                      ) : (
+                        <div className="flex flex-wrap items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => openProofModal(r)}
+                            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-green-600 hover:bg-green-700 text-white font-semibold text-[11px] cursor-pointer"
+                          >
+                            <Upload className="w-3 h-3" /> Complete &amp; Upload Proof
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => openProofModal(r)}
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded bg-stone-100 hover:bg-stone-200 text-zinc-800 border border-stone-300 font-semibold text-[11px] cursor-pointer"
+                          >
+                            <Paperclip className="w-3 h-3" /> Add Receipt
+                          </button>
+                        </div>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>
@@ -241,7 +311,7 @@ export default function MaintenanceTab({
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <div className="bg-white border border-stone-200 rounded-xl p-4 space-y-3">
           <h3 className="text-sm font-semibold text-zinc-900 flex items-center gap-1.5">
-            <ClipboardList className="w-4 h-4 text-zinc-800" /> Today's Due Tasks
+            <ClipboardList className="w-4 h-4 text-zinc-800" /> Today&apos;s Due Tasks
           </h3>
           <div className="space-y-2">
             {data.due_tasks.map((task: any) => (
@@ -285,7 +355,7 @@ export default function MaintenanceTab({
               onChange={(e) => setFeedbackForm({ ...feedbackForm, comment: e.target.value })}
               className="w-full px-3 py-1.5 rounded-lg bg-stone-50 border border-stone-300 text-zinc-900"
             />
-            <button type="submit" className="w-full py-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-white font-semibold">
+            <button type="submit" className="w-full py-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-white font-semibold cursor-pointer">
               Submit Feedback
             </button>
           </form>
@@ -313,12 +383,22 @@ export default function MaintenanceTab({
         </div>
       </div>
 
+      {/* Modal: Verify & Complete Repair + Receipt Upload */}
       {proofModalRepair && (
         <div className="fixed inset-0 z-50 bg-zinc-900/50 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-white border border-stone-200 rounded-xl max-w-md w-full p-6 shadow-xl space-y-4">
-            <h3 className="text-base font-bold text-zinc-900">
-              Verify & Complete Repair ({proofModalRepair.repair_id})
-            </h3>
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-bold text-zinc-900">
+                Verify &amp; Complete Repair ({proofModalRepair.repair_id})
+              </h3>
+              <button
+                type="button"
+                onClick={() => setProofModalRepair(null)}
+                className="text-stone-400 hover:text-zinc-900 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
             <form onSubmit={handleCompleteRepair} className="space-y-3 text-xs">
               <div>
                 <label className="text-stone-600 font-medium block mb-1">Confirmed By (Technician)</label>
@@ -352,19 +432,40 @@ export default function MaintenanceTab({
                   className="w-full px-3 py-2 rounded-lg bg-stone-50 border border-stone-300 text-zinc-900"
                 />
               </div>
+              <div>
+                <label className="text-stone-600 font-medium block mb-1">
+                  Attach Parts Receipt / Service Invoice (PDF, PNG, JPG)
+                </label>
+                <label className="flex flex-col items-center justify-center gap-1 border-2 border-dashed border-stone-300 hover:border-zinc-900 rounded-lg p-3.5 cursor-pointer bg-stone-50 transition">
+                  <Upload className="w-4 h-4 text-green-600" />
+                  <span className="font-semibold text-zinc-900 text-center">
+                    {receiptFile ? receiptFile.name : 'Click to upload receipt or photo proof'}
+                  </span>
+                  <span className="text-[10px] text-stone-400">
+                    {receiptFile ? `${(receiptFile.size / 1024).toFixed(1)} KB` : 'PDF, JPG, PNG supported'}
+                  </span>
+                  <input
+                    type="file"
+                    accept=".pdf,image/*"
+                    onChange={(e) => setReceiptFile(e.target.files?.[0] || null)}
+                    className="hidden"
+                  />
+                </label>
+              </div>
               <div className="flex justify-end gap-2 pt-2">
                 <button
                   type="button"
                   onClick={() => setProofModalRepair(null)}
-                  className="px-4 py-2 rounded-lg bg-stone-100 hover:bg-stone-200 text-stone-700 font-medium"
+                  className="px-4 py-2 rounded-lg bg-stone-100 hover:bg-stone-200 text-stone-700 font-medium cursor-pointer"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 rounded-lg bg-green-600 hover:bg-green-700 text-white font-semibold"
+                  disabled={isUploading}
+                  className="px-4 py-2 rounded-lg bg-green-600 hover:bg-green-700 text-white font-semibold cursor-pointer disabled:opacity-60"
                 >
-                  Confirm & Save Proof
+                  {isUploading ? 'Saving...' : 'Confirm & Save Proof'}
                 </button>
               </div>
             </form>
