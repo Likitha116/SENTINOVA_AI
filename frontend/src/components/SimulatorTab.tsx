@@ -1,4 +1,3 @@
-import React from 'react';
 import { Sliders } from 'lucide-react';
 import DigitalTwinCanvas from './DigitalTwinCanvas';
 

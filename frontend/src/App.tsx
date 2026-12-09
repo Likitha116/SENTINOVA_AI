@@ -1,17 +1,30 @@
-import React, { useEffect, useState } from 'react';
-import { Activity, AlertTriangle, CheckCircle2, XCircle, Cpu, RefreshCw } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import {
+  Activity,
+  AlertTriangle,
+  BarChart3,
+  CheckCircle2,
+  Cpu,
+  RefreshCw,
+  Sliders,
+  Wrench,
+  XCircle,
+} from 'lucide-react';
 import OverviewTab from './components/OverviewTab';
 import DigitalTwinCanvas from './components/DigitalTwinCanvas';
 import SimulatorTab from './components/SimulatorTab';
 import MaintenanceTab from './components/MaintenanceTab';
+import ReportsAnalyticsTab from './components/ReportsAnalyticsTab';
 
 const API_BASE = import.meta.env.VITE_API_URL || 'http://127.0.0.1:8000';
 
 export default function App() {
   const [data, setData] = useState<any>(null);
   const [selectedMachineId, setSelectedMachineId] = useState<string>('M-101');
-  const [activeTab, setActiveTab] = useState<'overview' | 'twin' | 'simulator' | 'maintenance'>('overview');
+  const [activeTab, setActiveTab] = useState<'overview' | 'twin' | 'simulator' | 'analytics' | 'maintenance'>('overview');
   const [loading, setLoading] = useState<boolean>(true);
+  const [fetchError, setFetchError] = useState<string>('');
+  const [liveSim, setLiveSim] = useState<boolean>(false);
 
   const [simSensors, setSimSensors] = useState({
     air_temperature: 304.2,
@@ -33,13 +46,16 @@ export default function App() {
   };
 
   const fetchDashboard = async () => {
+    setFetchError('');
     try {
       const res = await fetch(`${API_BASE}/api/dashboard`);
+      if (!res.ok) throw new Error(`Backend returned ${res.status}`);
       const json = await res.json();
       setData(json);
       setLoading(false);
-    } catch (err) {
+    } catch (err: any) {
       console.error('Failed to fetch dashboard:', err);
+      setFetchError(err?.message || 'Unable to reach SentiNova AI backend.');
       setLoading(false);
     }
   };
@@ -47,6 +63,35 @@ export default function App() {
   useEffect(() => {
     fetchDashboard();
   }, []);
+
+  useEffect(() => {
+    if (!liveSim || !data) return;
+    const interval = setInterval(async () => {
+      const m = data.machines.find((item: any) => item.id === selectedMachineId) || data.machines[0];
+      if (!m) return;
+      const s = m.sensors;
+      const jitter = (val: number, span: number, min: number, max: number) =>
+        Number(Math.min(max, Math.max(min, val + (Math.random() - 0.5) * span)).toFixed(1));
+      try {
+        await fetch(`${API_BASE}/api/machines/${m.id}/telemetry`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            air_temperature: jitter(s.air_temperature, 0.8, 295, 306),
+            process_temperature: jitter(s.process_temperature, 0.8, 305, 315),
+            rotational_speed: Math.round(jitter(s.rotational_speed, 40, 1200, 1800)),
+            torque: jitter(s.torque, 3.0, 25, 72),
+            tool_wear: jitter(s.tool_wear + 0.5, 1.0, 0, 250),
+            machine_name: m.name,
+          }),
+        });
+        await fetchDashboard();
+      } catch {
+        // Ignore transient polling errors
+      }
+    }, 2000);
+    return () => clearInterval(interval);
+  }, [liveSim, selectedMachineId, data]);
 
   useEffect(() => {
     localStorage.setItem('sentinova_notes', notepad);
@@ -68,11 +113,29 @@ export default function App() {
     }
   }, [activeTab]);
 
-  if (loading || !data) {
+  if (loading) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-stone-50 text-zinc-900">
-        <RefreshCw className="w-6 h-6 animate-spin mr-3" />
+      <div className="min-h-screen flex items-center justify-center bg-slate-50 text-slate-900">
+        <RefreshCw className="w-6 h-6 animate-spin mr-3 text-slate-700" />
         <span className="text-base font-medium">Loading SentiNova AI Telemetry...</span>
+      </div>
+    );
+  }
+
+  if (fetchError || !data) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-slate-50 p-6">
+        <div className="max-w-md w-full bg-white border border-red-200 rounded-xl p-6 text-center shadow-xs space-y-3">
+          <XCircle className="w-8 h-8 text-red-600 mx-auto" />
+          <h2 className="text-base font-bold text-slate-900">Backend Connection Error</h2>
+          <p className="text-xs text-slate-600">{fetchError || 'Could not load facility telemetry.'}</p>
+          <button
+            onClick={fetchDashboard}
+            className="px-4 py-2 rounded-lg bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800 cursor-pointer"
+          >
+            Retry Connection
+          </button>
+        </div>
       </div>
     );
   }
@@ -100,7 +163,7 @@ export default function App() {
       )}
 
       <header className="border-b border-stone-200 bg-white sticky top-0 z-30">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 py-3.5 flex flex-wrap items-center justify-between gap-4">
+        <div className="max-w-[1680px] mx-auto px-4 sm:px-6 lg:px-8 py-3.5 flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-3">
             <div className="p-2 rounded-lg bg-zinc-900 text-white">
               <Cpu className="w-5 h-5" />
@@ -140,25 +203,46 @@ export default function App() {
             </button>
             <button
               onClick={() => setActiveTab('simulator')}
-              className={`px-3.5 py-1.5 rounded-md text-xs font-semibold transition ${
+              className={`px-3.5 py-1.5 rounded-md text-xs font-semibold transition flex items-center gap-1.5 ${
                 activeTab === 'simulator' ? 'bg-zinc-900 text-white shadow-2xs' : 'text-stone-600 hover:text-zinc-900'
               }`}
             >
+              <Sliders className="w-3.5 h-3.5" />
               "What If?" Simulator
             </button>
             <button
+              onClick={() => setActiveTab('analytics')}
+              className={`px-3.5 py-1.5 rounded-md text-xs font-semibold transition flex items-center gap-1.5 ${
+                activeTab === 'analytics' ? 'bg-zinc-900 text-white shadow-2xs' : 'text-stone-600 hover:text-zinc-900'
+              }`}
+            >
+              <BarChart3 className="w-3.5 h-3.5" />
+              Reports &amp; Analytics
+            </button>
+            <button
               onClick={() => setActiveTab('maintenance')}
-              className={`px-3.5 py-1.5 rounded-md text-xs font-semibold transition ${
+              className={`px-3.5 py-1.5 rounded-md text-xs font-semibold transition flex items-center gap-1.5 ${
                 activeTab === 'maintenance' ? 'bg-zinc-900 text-white shadow-2xs' : 'text-stone-600 hover:text-zinc-900'
               }`}
             >
-              Repairs & Logs
+              <Wrench className="w-3.5 h-3.5" />
+              Repairs &amp; Logs
+            </button>
+            <button
+              onClick={() => setLiveSim((v) => !v)}
+              title="Simulates dataset-derived sensor drift every 2 seconds for the selected machine"
+              className={`px-3 py-1.5 rounded-md text-xs font-semibold transition flex items-center gap-1.5 cursor-pointer ${
+                liveSim ? 'bg-emerald-600 text-white shadow-2xs' : 'text-stone-600 hover:text-zinc-900'
+              }`}
+            >
+              <span className={`w-2 h-2 rounded-full ${liveSim ? 'bg-white animate-pulse' : 'bg-stone-400'}`} />
+              {liveSim ? '2s Sim: ON' : '2s Sim: OFF'}
             </button>
           </nav>
         </div>
       </header>
 
-      <main className="max-w-7xl mx-auto px-4 sm:px-6 pt-6 space-y-6">
+      <main className="max-w-[1680px] mx-auto px-4 sm:px-6 lg:px-8 pt-6 space-y-6">
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
           <div className="bg-white border border-stone-200 rounded-xl p-4">
             <div className="flex justify-between items-center text-stone-500 text-xs font-medium">
@@ -204,6 +288,8 @@ export default function App() {
             setSelectedMachineId={setSelectedMachineId}
             statusBadge={statusBadge}
             onOpenDigitalTwin={handleOpenDigitalTwin}
+            API_BASE={API_BASE}
+            showToast={showToast}
           />
         )}
 
@@ -224,6 +310,15 @@ export default function App() {
             runSimulation={runSimulation}
             simResult={simResult}
             statusBadge={statusBadge}
+          />
+        )}
+
+        {activeTab === 'analytics' && (
+          <ReportsAnalyticsTab
+            API_BASE={API_BASE}
+            machines={data.machines}
+            repairLogs={data.repair_logs}
+            showToast={showToast}
           />
         )}
 

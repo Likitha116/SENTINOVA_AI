@@ -86,7 +86,7 @@ export default function MaintenanceTab({
   return (
     <div className="space-y-6">
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        <div className="bg-white border border-stone-200 rounded-xl p-4">
+        <div className="bg-white border border-stone-200 rounded-xl p-4 h-[360px] flex flex-col">
           <div className="flex justify-between items-center mb-2">
             <h3 className="text-sm font-semibold text-zinc-900 flex items-center gap-1.5">
               <Clock className="w-4 h-4 text-yellow-600" /> Downtime Trend
@@ -95,7 +95,7 @@ export default function MaintenanceTab({
               Total: {data.kpis.total_downtime_hours} hrs
             </span>
           </div>
-          <div className="h-44">
+          <div className="flex-1 min-h-0">
             <ResponsiveContainer width="100%" height="100%">
               <AreaChart data={data.downtime_trend}>
                 <XAxis dataKey="month" stroke="#78716c" fontSize={11} />
@@ -115,11 +115,11 @@ export default function MaintenanceTab({
           </div>
         </div>
 
-        <div className="bg-white border border-stone-200 rounded-xl p-4 space-y-3">
-          <h3 className="text-sm font-semibold text-zinc-900 flex items-center gap-1.5">
-            <DollarSign className="w-4 h-4 text-green-600" /> Frequent Failures & Repair Spend
+        <div className="bg-white border border-stone-200 rounded-xl p-4 h-[360px] flex flex-col space-y-3">
+          <h3 className="text-sm font-semibold text-zinc-900 flex items-center gap-1.5 shrink-0">
+            <DollarSign className="w-4 h-4 text-green-600" /> Frequent Failures &amp; Repair Spend
           </h3>
-          <div className="space-y-2">
+          <div className="space-y-2 flex-1 overflow-y-auto pr-1">
             {data.machines.map((m: any) => (
               <div key={m.id} className="flex justify-between items-center text-xs p-2.5 rounded-lg bg-stone-50 border border-stone-200">
                 <div>
@@ -136,11 +136,11 @@ export default function MaintenanceTab({
           </div>
         </div>
 
-        <div className="bg-white border border-stone-200 rounded-xl p-4 space-y-3">
-          <h3 className="text-sm font-semibold text-zinc-900 flex items-center gap-1.5">
+        <div className="bg-white border border-stone-200 rounded-xl p-4 h-[360px] flex flex-col space-y-3">
+          <h3 className="text-sm font-semibold text-zinc-900 flex items-center gap-1.5 shrink-0">
             <Wrench className="w-4 h-4 text-zinc-800" /> Nearest / Available Repairers
           </h3>
-          <div className="space-y-2.5">
+          <div className="space-y-2.5 flex-1 overflow-y-auto pr-1">
             {data.technicians.map((t: any) => (
               <div key={t.tech_id} className="p-2.5 rounded-lg bg-stone-50 border border-stone-200 text-xs space-y-1.5">
                 <div className="flex justify-between items-center">

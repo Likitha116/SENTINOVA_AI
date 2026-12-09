@@ -1,11 +1,18 @@
 from datetime import datetime
 from typing import Optional
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import Response
 from pydantic import BaseModel
 
 from app.services.ml_service import analyze_sensor_reading
 from app.services.gemini_service import generate_expertise_guide
+from app.services.report_service import (
+    compute_analytics,
+    generate_csv_report,
+    generate_excel_report,
+    generate_pdf_report,
+)
 from app.services.data_store import (
     MACHINES,
     REPAIR_LOGS,
@@ -95,7 +102,7 @@ def update_machine_telemetry(machine_id: str, payload: SensorInput):
                 "tool_wear": payload.tool_wear,
             }
             m["trend_history"].append({
-                "time": datetime.now().strftime("%H:%M"),
+                "time": datetime.now().strftime("%H:%M:%S"),
                 "air_temp": payload.air_temperature,
                 "process_temp": payload.process_temperature,
                 "rpm": payload.rotational_speed,
@@ -173,3 +180,69 @@ def submit_engineer_feedback(payload: FeedbackInput):
     if mongo_db is not None:
         mongo_db["feedback"].insert_one(dict(entry))
     return {"message": "Feedback recorded", "feedback": entry}
+
+
+@app.get("/api/analytics")
+def get_analytics(
+    machine_id: Optional[str] = Query("ALL"),
+    severity: Optional[str] = Query("ALL"),
+    failure_status: Optional[str] = Query("ALL"),
+    sensor: Optional[str] = Query("ALL"),
+    date_from: Optional[str] = Query(None),
+    date_to: Optional[str] = Query(None),
+    incident_id: Optional[str] = Query("ALL"),
+):
+    """Returns aggregated analytics, trends, sensor distributions, and incidents."""
+    return compute_analytics(
+        machine_id=machine_id,
+        severity=severity,
+        failure_status=failure_status,
+        sensor=sensor,
+        date_from=date_from,
+        date_to=date_to,
+        incident_id=incident_id,
+    )
+
+
+@app.get("/api/reports/export")
+def export_report(
+    format: str = Query("pdf", pattern="^(pdf|xlsx|csv)$"),
+    machine_id: Optional[str] = Query("ALL"),
+    severity: Optional[str] = Query("ALL"),
+    failure_status: Optional[str] = Query("ALL"),
+    sensor: Optional[str] = Query("ALL"),
+    date_from: Optional[str] = Query(None),
+    date_to: Optional[str] = Query(None),
+    incident_id: Optional[str] = Query("ALL"),
+):
+    """Generates and downloads a filtered PDF, Excel (.xlsx), or CSV report."""
+    analytics = compute_analytics(
+        machine_id=machine_id,
+        severity=severity,
+        failure_status=failure_status,
+        sensor=sensor,
+        date_from=date_from,
+        date_to=date_to,
+        incident_id=incident_id,
+    )
+    timestamp = datetime.now().strftime("%Y%m%d_%H%M")
+    if format == "csv":
+        content = generate_csv_report(analytics)
+        return Response(
+            content=content,
+            media_type="text/csv",
+            headers={"Content-Disposition": f'attachment; filename="sentinova_report_{timestamp}.csv"'},
+        )
+    if format == "xlsx":
+        content = generate_excel_report(analytics)
+        return Response(
+            content=content,
+            media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            headers={"Content-Disposition": f'attachment; filename="sentinova_report_{timestamp}.xlsx"'},
+        )
+    content = generate_pdf_report(analytics)
+    return Response(
+        content=content,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="sentinova_report_{timestamp}.pdf"'},
+    )

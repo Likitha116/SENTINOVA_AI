@@ -183,11 +183,43 @@ export default function DigitalTwinCanvas({
 
           {/* VIEW 0: INTERACTIVE 3D DIGITAL TWIN (HAAS.glb) */}
           {viewMode === '3d' ? (
-            <HaasDigitalTwin3D
-              machineId={machine.id}
-              machineName={machine.name}
-              status={analysis.status}
-            />
+            <div className="relative w-full h-full">
+              <div className="mb-2 px-3 py-2 rounded-lg bg-sky-50 border border-sky-200 text-xs text-sky-900 flex flex-wrap items-center justify-between gap-2">
+                <span>
+                  <strong>Digital Twin Purpose:</strong> Live 3D virtual mirror of <strong>{machine.name}</strong> synchronizing physical spindle, thermal, and tool-wear telemetry with XGBoost &amp; Isolation Forest diagnostics.
+                </span>
+                <span className="font-mono font-bold text-sky-800">
+                  Health: {analysis.health_score}/100 • Risk: {analysis.failure_probability}%
+                </span>
+              </div>
+              <HaasDigitalTwin3D
+                machineId={machine.id}
+                machineName={machine.name}
+                status={analysis.status}
+              />
+              <div className="mt-2 grid grid-cols-2 sm:grid-cols-5 gap-2 text-center">
+                <div className="bg-white/95 border border-stone-200 rounded-lg px-2.5 py-1.5">
+                  <div className="text-[10px] text-stone-500 font-medium">Air Temp</div>
+                  <div className="text-xs font-bold text-slate-900 tabular-nums">{sensors.air_temperature} K</div>
+                </div>
+                <div className="bg-white/95 border border-stone-200 rounded-lg px-2.5 py-1.5">
+                  <div className="text-[10px] text-stone-500 font-medium">Process Temp</div>
+                  <div className="text-xs font-bold text-slate-900 tabular-nums">{sensors.process_temperature} K</div>
+                </div>
+                <div className="bg-white/95 border border-stone-200 rounded-lg px-2.5 py-1.5">
+                  <div className="text-[10px] text-stone-500 font-medium">Spindle Speed</div>
+                  <div className="text-xs font-bold text-slate-900 tabular-nums">{sensors.rotational_speed} rpm</div>
+                </div>
+                <div className="bg-white/95 border border-stone-200 rounded-lg px-2.5 py-1.5">
+                  <div className="text-[10px] text-stone-500 font-medium">Torque</div>
+                  <div className="text-xs font-bold text-slate-900 tabular-nums">{sensors.torque} Nm</div>
+                </div>
+                <div className="bg-white/95 border border-stone-200 rounded-lg px-2.5 py-1.5">
+                  <div className="text-[10px] text-stone-500 font-medium">Tool Wear</div>
+                  <div className="text-xs font-bold text-slate-900 tabular-nums">{sensors.tool_wear} min</div>
+                </div>
+              </div>
+            </div>
           ) : viewMode === 'assembly' ? (
             <svg viewBox="0 0 680 380" className="w-full h-auto my-auto select-none">
               <defs>

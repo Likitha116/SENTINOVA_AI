@@ -138,4 +138,79 @@ def analyze_sensor_reading(reading: dict) -> dict:
         "shap_attributions": attributions,
         "counterfactuals": counterfactuals,
         "similar_problems": similar_cases,
+        "explainable_summary": _build_explainable_summary(
+            reading, status, failure_prob, is_anomaly, iso_score, attributions
+        ),
+    }
+
+
+FEATURE_LABELS = {
+    "air_temperature": ("Air Temperature", "K", (296.0, 302.0)),
+    "process_temperature": ("Process Temperature", "K", (306.0, 311.5)),
+    "rotational_speed": ("Rotational Speed", "rpm", (1350.0, 1650.0)),
+    "torque": ("Torque", "Nm", (30.0, 50.0)),
+    "tool_wear": ("Tool Wear", "min", (0.0, 150.0)),
+}
+
+
+def _build_explainable_summary(
+    reading: dict,
+    status: str,
+    failure_prob: float,
+    is_anomaly: bool,
+    iso_score: float,
+    attributions: list,
+) -> dict:
+    """Generates a plain-English, non-technical explanation of anomaly & failure predictions."""
+    top_risk = [a for a in attributions if a["shap_value"] > 0]
+    primary = top_risk[0] if top_risk else attributions[0]
+    p_label, p_unit, _ = FEATURE_LABELS.get(primary["feature"], (primary["feature"], "", (0, 0)))
+
+    deviations = []
+    for feat, (label, unit, (low, high)) in FEATURE_LABELS.items():
+        val = float(reading.get(feat, 0))
+        if val > high:
+            deviations.append(f"{label} is elevated at {val:.1f} {unit} (normal <= {high:.0f} {unit})")
+        elif val < low:
+            deviations.append(f"{label} is below normal at {val:.1f} {unit} (normal >= {low:.0f} {unit})")
+
+    if is_anomaly:
+        anomaly_reason = (
+            f"Isolation Forest flagged an unusual operating pattern (anomaly score {iso_score:.3f}). "
+            + ("; ".join(deviations[:2]) + "." if deviations else f"Primary driver is {p_label} at {primary['value']} {p_unit}.")
+        )
+    else:
+        anomaly_reason = "Sensor readings fall within the normal operating envelope learned from the AI4I 2020 dataset."
+
+    prob_pct = round(failure_prob * 100, 1)
+    if status == "Critical":
+        headline = f"High failure risk ({prob_pct}%) driven primarily by {p_label} ({primary['value']} {p_unit})."
+        plain_english = (
+            f"This machine is at immediate risk of unplanned downtime. {p_label} is the strongest contributor "
+            f"to the predicted failure. Schedule inspection and tool/load adjustment before the next batch."
+        )
+    elif status == "Warning":
+        headline = f"Moderate wear/drift ({prob_pct}% failure risk) — {p_label} is trending outside optimal range."
+        plain_english = (
+            f"Early degradation detected. While not yet critical, {p_label} ({primary['value']} {p_unit}) "
+            f"is pushing risk upward. Plan preventive maintenance during the next scheduled window."
+        )
+    else:
+        headline = f"Healthy operation ({prob_pct}% failure risk) — all key sensors are balanced."
+        plain_english = (
+            f"No immediate failure risk detected. {p_label} ({primary['value']} {p_unit}) is within safe limits."
+        )
+
+    return {
+        "headline": headline,
+        "plain_english": plain_english,
+        "anomaly_reason": anomaly_reason,
+        "top_contributor": {
+            "feature": primary["feature"],
+            "label": p_label,
+            "value": primary["value"],
+            "unit": p_unit,
+            "shap_value": primary["shap_value"],
+        },
+        "deviations": deviations,
     }
