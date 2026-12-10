@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   Activity,
   AlertTriangle,
@@ -7,9 +7,13 @@ import {
   Cpu,
   RefreshCw,
   Sliders,
+  Volume2,
+  VolumeX,
   Wrench,
+  X,
   XCircle,
 } from 'lucide-react';
+import { playAnomalyAlarm, stopAnomalyAlarm } from './utils/alarmSound';
 import OverviewTab from './components/OverviewTab';
 import DigitalTwinCanvas from './components/DigitalTwinCanvas';
 import SimulatorTab from './components/SimulatorTab';
@@ -39,6 +43,11 @@ export default function App() {
     () => localStorage.getItem('sentinova_notes') || 'Shift Note: Monitor M-101 spindle torque during high-load batch.'
   );
   const [toast, setToast] = useState<string>('');
+  const [alarmMuted, setAlarmMuted] = useState<boolean>(false);
+  const [alertDismissed, setAlertDismissed] = useState<boolean>(false);
+  const [showInspectList, setShowInspectList] = useState<boolean>(false);
+  const prevAnomaliesRef = useRef<Set<string>>(new Set());
+  const prevSimAnomalyRef = useRef<boolean>(false);
 
   const showToast = (msg: string) => {
     setToast(msg);
@@ -61,8 +70,16 @@ export default function App() {
   };
 
   useEffect(() => {
+    localStorage.setItem('sentinova_notes', notepad);
+  }, [notepad]);
+
+  useEffect(() => {
     fetchDashboard();
   }, []);
+
+  useEffect(() => {
+    localStorage.setItem('sentinova_notes', notepad);
+  }, [notepad]);
 
   useEffect(() => {
     if (!liveSim || !data) return;
@@ -97,6 +114,39 @@ export default function App() {
     localStorage.setItem('sentinova_notes', notepad);
   }, [notepad]);
 
+  useEffect(() => {
+    if (!data?.machines) return;
+    const currentAnomalies = data.machines.filter(
+      (m: any) => m.analysis?.is_anomaly || m.analysis?.status !== 'Healthy'
+    );
+    const currentIds = new Set<string>(currentAnomalies.map((m: any) => m.id));
+    const newlyDetected = currentAnomalies.filter((m: any) => !prevAnomaliesRef.current.has(m.id));
+
+    if (newlyDetected.length > 0) {
+      setAlertDismissed(false);
+      if (!alarmMuted) {
+        playAnomalyAlarm();
+      }
+    } else if (currentAnomalies.length === 0) {
+      stopAnomalyAlarm();
+    }
+
+    prevAnomaliesRef.current = currentIds;
+  }, [data, alarmMuted]);
+
+  useEffect(() => {
+    const simIsAnomaly = Boolean(
+      simResult && (simResult.is_anomaly || (simResult.status && simResult.status !== 'Healthy'))
+    );
+    if (simIsAnomaly && !prevSimAnomalyRef.current) {
+      setAlertDismissed(false);
+      if (!alarmMuted) {
+        playAnomalyAlarm();
+      }
+    }
+    prevSimAnomalyRef.current = simIsAnomaly;
+  }, [simResult, alarmMuted]);
+
   const runSimulation = async (sensorsToTest = simSensors) => {
     const res = await fetch(`${API_BASE}/api/simulate`, {
       method: 'POST',
@@ -106,6 +156,10 @@ export default function App() {
     const json = await res.json();
     setSimResult(json);
   };
+
+  useEffect(() => {
+    localStorage.setItem('sentinova_notes', notepad);
+  }, [notepad]);
 
   useEffect(() => {
     if (activeTab === 'simulator' && !simResult) {
@@ -229,7 +283,18 @@ export default function App() {
               Repairs &amp; Logs
             </button>
             <button
-              onClick={() => setLiveSim((v) => !v)}
+              onClick={() => {
+                setLiveSim((v) => {
+                  const next = !v;
+                  if (next) {
+                    setAlertDismissed(false);
+                    if (anomalyCount > 0 && !alarmMuted) {
+                      playAnomalyAlarm();
+                    }
+                  }
+                  return next;
+                });
+              }}
               title="Simulates dataset-derived sensor drift every 2 seconds for the selected machine"
               className={`px-3 py-1.5 rounded-md text-xs font-semibold transition flex items-center gap-1.5 cursor-pointer ${
                 liveSim ? 'bg-emerald-600 text-white shadow-2xs' : 'text-stone-600 hover:text-zinc-900'
@@ -238,11 +303,143 @@ export default function App() {
               <span className={`w-2 h-2 rounded-full ${liveSim ? 'bg-white animate-pulse' : 'bg-stone-400'}`} />
               {liveSim ? '2s Sim: ON' : '2s Sim: OFF'}
             </button>
+            <button
+              onClick={() => {
+                setAlarmMuted((prev) => {
+                  const next = !prev;
+                  if (next) {
+                    stopAnomalyAlarm();
+                  } else if (anomalyCount > 0) {
+                    playAnomalyAlarm();
+                  }
+                  return next;
+                });
+              }}
+              title={alarmMuted ? 'Unmute anomaly alarm sound' : 'Mute anomaly alarm sound'}
+              className={`px-3 py-1.5 rounded-md text-xs font-semibold transition flex items-center gap-1.5 cursor-pointer ${
+                alarmMuted
+                  ? 'bg-stone-200 text-stone-600 hover:text-zinc-900'
+                  : anomalyCount > 0
+                    ? 'bg-red-600 text-white animate-pulse'
+                    : 'text-stone-600 hover:text-zinc-900'
+              }`}
+            >
+              {alarmMuted ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
+              {alarmMuted ? 'Alarm Muted' : 'Alarm ON'}
+            </button>
           </nav>
         </div>
       </header>
 
       <main className="max-w-[1680px] mx-auto px-4 sm:px-6 lg:px-8 pt-6 space-y-6">
+        {(() => {
+          const anomalousMachines = data.machines.filter(
+            (m: any) => m.analysis?.is_anomaly || m.analysis?.status !== 'Healthy'
+          );
+          const simIsAnomaly = Boolean(
+            simResult && (simResult.is_anomaly || (simResult.status && simResult.status !== 'Healthy'))
+          );
+          if (alertDismissed || (anomalousMachines.length === 0 && !simIsAnomaly)) return null;
+
+          return (
+            <div className="bg-gradient-to-r from-red-600 via-red-600 to-rose-700 text-white rounded-xl px-5 py-3.5 shadow-lg border border-red-800 flex flex-wrap items-center justify-between gap-4">
+              <div className="flex items-center gap-3.5">
+                <div className="p-2 rounded-lg bg-red-800/70 border border-red-400/40 animate-pulse">
+                  <AlertTriangle className="w-5 h-5 text-white" />
+                </div>
+                <div>
+                  <div className="flex items-center gap-2">
+                    <span className="inline-block w-2 h-2 rounded-full bg-white animate-ping" />
+                    <p className="text-sm font-bold tracking-wide uppercase">
+                      Anomaly Detected
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5 mt-1">
+                    {anomalousMachines.map((m: any) => (
+                      <button
+                        key={m.id}
+                        onClick={() => {
+                          setShowInspectList(false);
+                          handleOpenDigitalTwin(m.id);
+                        }}
+                        title={`Inspect ${m.id} in Digital Twin`}
+                        className="px-2 py-0.5 rounded bg-red-900/60 hover:bg-red-950 border border-red-400/30 text-xs font-semibold text-red-50 transition cursor-pointer"
+                      >
+                        {m.id} · {m.analysis?.status || 'Anomaly'}
+                      </button>
+                    ))}
+                    {simIsAnomaly && (
+                      <button
+                        onClick={() => setActiveTab('simulator')}
+                        className="px-2 py-0.5 rounded bg-amber-500/30 hover:bg-amber-500/50 border border-amber-300/40 text-xs font-semibold text-amber-50 transition cursor-pointer"
+                      >
+                        Simulator · {simResult.status || 'Anomaly'}
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </div>
+              <div className="flex items-center gap-2 relative">
+                {anomalousMachines.length === 1 && (
+                  <button
+                    onClick={() => handleOpenDigitalTwin(anomalousMachines[0].id)}
+                    className="px-3.5 py-1.5 rounded-lg bg-white text-red-700 text-xs font-bold hover:bg-red-50 shadow-xs transition cursor-pointer"
+                  >
+                    Inspect {anomalousMachines[0].id}
+                  </button>
+                )}
+                {anomalousMachines.length > 1 && (
+                  <div className="relative">
+                    <button
+                      onClick={() => setShowInspectList((v) => !v)}
+                      className="px-3.5 py-1.5 rounded-lg bg-white text-red-700 text-xs font-bold hover:bg-red-50 shadow-xs transition cursor-pointer"
+                    >
+                      Inspect ({anomalousMachines.length})
+                    </button>
+                    {showInspectList && (
+                      <div className="absolute right-0 mt-2 w-64 bg-white text-zinc-900 rounded-xl shadow-xl border border-red-200 py-1.5 z-50">
+                        <div className="px-3 py-1.5 border-b border-stone-100 text-[11px] font-bold uppercase tracking-wider text-stone-500">
+                          Anomalous Machines
+                        </div>
+                        <div className="max-h-60 overflow-y-auto">
+                          {anomalousMachines.map((m: any) => (
+                            <button
+                              key={m.id}
+                              onClick={() => {
+                                setShowInspectList(false);
+                                handleOpenDigitalTwin(m.id);
+                              }}
+                              className="w-full text-left px-3 py-2 hover:bg-red-50 flex items-center justify-between gap-2 text-xs transition cursor-pointer"
+                            >
+                              <div>
+                                <span className="font-bold text-zinc-900">{m.id}</span>
+                                <span className="text-stone-500 ml-1.5">{m.name}</span>
+                              </div>
+                              <span className="px-1.5 py-0.5 rounded bg-red-100 text-red-700 font-semibold text-[10px]">
+                                {m.analysis?.status || 'Anomaly'}
+                              </span>
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+                <button
+                  onClick={() => {
+                    stopAnomalyAlarm();
+                    setShowInspectList(false);
+                    setAlertDismissed(true);
+                  }}
+                  title="Dismiss alert"
+                  className="p-1.5 rounded-lg hover:bg-red-800/70 text-white transition cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+          );
+        })()}
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
           <div className="bg-white border border-stone-200 rounded-xl p-4">
             <div className="flex justify-between items-center text-stone-500 text-xs font-medium">

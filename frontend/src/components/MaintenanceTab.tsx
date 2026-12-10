@@ -174,7 +174,7 @@ export default function MaintenanceTab({
 
         <div className="bg-white border border-stone-200 rounded-xl p-4 h-[360px] flex flex-col space-y-3">
           <h3 className="text-sm font-semibold text-zinc-900 flex items-center gap-1.5 shrink-0">
-            <Wrench className="w-4 h-4 text-zinc-800" /> Nearest / Available Repairers
+            <Wrench className="w-4 h-4 text-zinc-800" /> Available Repairers
           </h3>
           <div className="space-y-2.5 flex-1 overflow-y-auto pr-1">
             {data.technicians.map((t: any) => (
@@ -188,18 +188,49 @@ export default function MaintenanceTab({
                         : 'bg-stone-100 text-stone-500 border-stone-200'
                     }`}
                   >
-                    {t.available ? `Available • ETA ${t.eta_minutes}m` : 'Busy'}
+                    {t.available ? 'Available' : 'Busy'}
                   </span>
                 </div>
-                <div className="text-stone-500">{t.specialty} • {t.bay_location}</div>
+                <div className="text-stone-500">
+                  {t.specialty} • {t.bay_location?.replace(/\s*\([^)]*away\)/i, '')}
+                </div>
                 <div className="flex items-center justify-between pt-1">
                   <div className="flex gap-3 text-stone-600 font-medium">
-                    <a href={`tel:${t.phone}`} className="inline-flex items-center gap-1 hover:text-zinc-900">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (t.phone) {
+                          navigator.clipboard?.writeText(t.phone).catch(() => {});
+                          window.open(`tel:${t.phone}`, '_self');
+                          showToast(`Calling ${t.name} (${t.phone}) — number copied`);
+                        } else {
+                          showToast(`No phone number listed for ${t.name}`);
+                        }
+                      }}
+                      title={t.phone ? `Call ${t.phone}` : 'Call technician'}
+                      className="inline-flex items-center gap-1 hover:text-zinc-900 cursor-pointer"
+                    >
                       <PhoneCall className="w-3 h-3" /> Call
-                    </a>
-                    <a href={`mailto:${t.email}`} className="inline-flex items-center gap-1 hover:text-zinc-900">
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (t.email) {
+                          navigator.clipboard?.writeText(t.email).catch(() => {});
+                          window.open(
+                            `mailto:${t.email}?subject=${encodeURIComponent(`Maintenance Request: ${selectedMachine.id}`)}`,
+                            '_self'
+                          );
+                          showToast(`Messaging ${t.name} (${t.email}) — email copied`);
+                        } else {
+                          showToast(`No email listed for ${t.name}`);
+                        }
+                      }}
+                      title={t.email ? `Email ${t.email}` : 'Message technician'}
+                      className="inline-flex items-center gap-1 hover:text-zinc-900 cursor-pointer"
+                    >
                       <Mail className="w-3 h-3" /> Msg
-                    </a>
+                    </button>
                   </div>
                   <button
                     onClick={() => handleDispatch(t.tech_id)}
