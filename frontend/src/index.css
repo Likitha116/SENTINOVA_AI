@@ -1,8 +1,43 @@
 @import "tailwindcss";
 
-body {
-  background-color: #fafaf9;
-  color: #1c1917;
-  font-family: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
-  -webkit-font-smoothing: antialiased;
+@layer base {
+  body {
+    background: linear-gradient(135deg, #244a57 0%, #355e6b 50%, #4b747f 100%);
+    background-attachment: fixed;
+    color: #0f2930;
+    min-height: 100vh;
+  }
+}
+
+@layer components {
+  .velora-white-kpi {
+    background-color: #ffffff;
+    color: #0f2930;
+    border-radius: 1rem;
+    border: 1px solid rgba(255, 255, 255, 0.95);
+    box-shadow: 0 10px 24px -6px rgba(10, 28, 34, 0.25);
+  }
+
+  .velora-card {
+    background-color: #ffffff;
+    color: #0f2930;
+    border-radius: 1.25rem;
+    border: 1px solid rgba(255, 255, 255, 0.95);
+    box-shadow: 0 12px 30px -6px rgba(10, 28, 34, 0.28);
+  }
+}
+
+/* Keep all inner cards, charts, and graphs across every tab crisp white */
+main .bg-white:not(.velora-white-kpi) {
+  background-color: #ffffff !important;
+  color: #0f2930 !important;
+  border-color: rgba(255, 255, 255, 0.95) !important;
+  border-radius: 1.25rem !important;
+  box-shadow: 0 12px 30px -6px rgba(10, 28, 34, 0.25) !important;
+}
+
+main .bg-stone-50,
+main .bg-zinc-50,
+main .bg-slate-50 {
+  background-color: #f3f7f8 !important;
 }

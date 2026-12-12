@@ -24,7 +24,7 @@ const API_BASE = import.meta.env.VITE_API_URL || 'http://127.0.0.1:8000';
 
 export default function App() {
   const [data, setData] = useState<any>(null);
-  const [selectedMachineId, setSelectedMachineId] = useState<string>('M-101');
+  const [selectedMachineId, setSelectedMachineId] = useState<string>('M01');
   const [activeTab, setActiveTab] = useState<'overview' | 'twin' | 'simulator' | 'analytics' | 'maintenance'>('overview');
   const [loading, setLoading] = useState<boolean>(true);
   const [fetchError, setFetchError] = useState<string>('');
@@ -40,7 +40,7 @@ export default function App() {
   const [simResult, setSimResult] = useState<any>(null);
 
   const [notepad, setNotepad] = useState<string>(
-    () => localStorage.getItem('sentinova_notes') || 'Shift Note: Monitor M-101 spindle torque during high-load batch.'
+    () => localStorage.getItem('sentinova_notes') || 'Shift Note: Monitor M01 spindle vibration & torque during milling batch.'
   );
   const [toast, setToast] = useState<string>('');
   const [alarmMuted, setAlarmMuted] = useState<boolean>(false);
@@ -55,12 +55,12 @@ export default function App() {
   };
 
   const fetchDashboard = async () => {
-    setFetchError('');
     try {
       const res = await fetch(`${API_BASE}/api/dashboard`);
       if (!res.ok) throw new Error(`Backend returned ${res.status}`);
       const json = await res.json();
       setData(json);
+      setFetchError('');
       setLoading(false);
     } catch (err: any) {
       console.error('Failed to fetch dashboard:', err);
@@ -75,11 +75,11 @@ export default function App() {
 
   useEffect(() => {
     fetchDashboard();
+    const pollInterval = setInterval(() => {
+      fetchDashboard();
+    }, 3000);
+    return () => clearInterval(pollInterval);
   }, []);
-
-  useEffect(() => {
-    localStorage.setItem('sentinova_notes', notepad);
-  }, [notepad]);
 
   useEffect(() => {
     if (!liveSim || !data) return;
@@ -109,10 +109,6 @@ export default function App() {
     }, 2000);
     return () => clearInterval(interval);
   }, [liveSim, selectedMachineId, data]);
-
-  useEffect(() => {
-    localStorage.setItem('sentinova_notes', notepad);
-  }, [notepad]);
 
   useEffect(() => {
     if (!data?.machines) return;
@@ -158,10 +154,6 @@ export default function App() {
   };
 
   useEffect(() => {
-    localStorage.setItem('sentinova_notes', notepad);
-  }, [notepad]);
-
-  useEffect(() => {
     if (activeTab === 'simulator' && !simResult) {
       runSimulation();
     }
@@ -169,8 +161,8 @@ export default function App() {
 
   if (loading) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-slate-50 text-slate-900">
-        <RefreshCw className="w-6 h-6 animate-spin mr-3 text-slate-700" />
+      <div className="min-h-screen flex items-center justify-center bg-gradient-to-r from-[#244a57] via-[#355e6b] to-[#4b747f] text-white">
+        <RefreshCw className="w-6 h-6 animate-spin mr-3 text-teal-200" />
         <span className="text-base font-medium">Loading SentiNova AI Telemetry...</span>
       </div>
     );
@@ -178,14 +170,14 @@ export default function App() {
 
   if (fetchError || !data) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-slate-50 p-6">
-        <div className="max-w-md w-full bg-white border border-red-200 rounded-xl p-6 text-center shadow-xs space-y-3">
-          <XCircle className="w-8 h-8 text-red-600 mx-auto" />
-          <h2 className="text-base font-bold text-slate-900">Backend Connection Error</h2>
+      <div className="min-h-screen flex items-center justify-center bg-gradient-to-r from-[#244a57] via-[#355e6b] to-[#4b747f] p-6">
+        <div className="max-w-md w-full bg-white border border-rose-200 rounded-2xl p-6 text-center shadow-lg space-y-3 text-slate-900">
+          <XCircle className="w-8 h-8 text-rose-600 mx-auto" />
+          <h2 className="text-base font-bold">Backend Connection Error</h2>
           <p className="text-xs text-slate-600">{fetchError || 'Could not load facility telemetry.'}</p>
           <button
             onClick={fetchDashboard}
-            className="px-4 py-2 rounded-lg bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800 cursor-pointer"
+            className="px-4 py-2 rounded-full bg-[#244a57] text-white text-xs font-semibold hover:bg-[#355e6b] cursor-pointer"
           >
             Retry Connection
           </button>
@@ -198,9 +190,9 @@ export default function App() {
   const anomalyCount = data.machines.filter((m: any) => m.analysis.is_anomaly || m.analysis.status !== 'Healthy').length;
 
   const statusBadge = (status: string) => {
-    if (status === 'Healthy') return 'bg-green-50 text-green-700 border-green-200';
-    if (status === 'Warning') return 'bg-yellow-50 text-yellow-800 border-yellow-200';
-    return 'bg-red-50 text-red-700 border-red-200';
+    if (status === 'Healthy') return 'bg-[#e6f5f2] text-[#15594d] border-[#bfe3dc]';
+    if (status === 'Warning') return 'bg-[#fdf3e3] text-[#8a5314] border-[#f4dcb5]';
+    return 'bg-[#fdecec] text-[#9f232b] border-[#f6c4c7]';
   };
 
   const handleOpenDigitalTwin = (machineId: string) => {
@@ -209,129 +201,273 @@ export default function App() {
   };
 
   return (
-    <div className="min-h-screen bg-stone-50 text-stone-900 pb-12">
+    <div className="min-h-screen bg-gradient-to-r from-[#244a57] via-[#355e6b] to-[#4b747f] pb-12">
       {toast && (
-        <div className="fixed bottom-5 right-5 z-50 bg-zinc-900 text-white px-4 py-3 rounded-lg shadow-lg border border-zinc-700 text-sm font-medium">
+        <div className="fixed bottom-5 right-5 z-50 bg-[#142e38] text-white px-4 py-3 rounded-xl shadow-lg border border-white/20 text-sm font-medium">
           {toast}
         </div>
       )}
 
-      <header className="border-b border-stone-200 bg-white sticky top-0 z-30">
-        <div className="max-w-[1680px] mx-auto px-4 sm:px-6 lg:px-8 py-3.5 flex flex-wrap items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
-            <div className="p-2 rounded-lg bg-zinc-900 text-white">
-              <Cpu className="w-5 h-5" />
-            </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <h1 className="text-base font-bold tracking-tight text-zinc-900">SentiNova AI</h1>
-                <span className="text-[11px] font-medium px-2 py-0.5 rounded bg-stone-100 text-stone-600 border border-stone-200">
-                  Apex Precision CNC
+      {/* Distinct Sticky Top Navigation Bar */}
+      <div className="sticky top-0 z-40 bg-[#15313b]/88 backdrop-blur-md border-b border-white/15 shadow-[0_6px_24px_-4px_rgba(9,24,30,0.45)] text-white">
+        <div className="max-w-[1680px] mx-auto px-4 sm:px-6 lg:px-8 py-3">
+          <header className="flex flex-wrap items-center justify-between gap-4">
+            <div className="flex items-center gap-3">
+              <div className="w-9 h-9 rounded-full bg-white text-[#15313b] flex items-center justify-center shadow-xs">
+                <Cpu className="w-5 h-5" />
+              </div>
+              <div>
+                <h1 className="text-base font-bold tracking-tight leading-none text-white">SentiNova AI</h1>
+                <span className="text-[10px] uppercase tracking-widest text-teal-200/80 font-medium">
+                  Industrial CNC OS
                 </span>
               </div>
-              <p className="text-xs text-stone-500">20-Asset IIoT Plant Monitoring & Visual Digital Twin</p>
+            </div>
+
+            {/* Translucent Pill Nav */}
+            <nav className="flex flex-wrap items-center gap-1 bg-white/10 p-1 rounded-full border border-white/15">
+              <button
+                onClick={() => setActiveTab('overview')}
+                className={`px-4 py-1.5 rounded-full text-xs font-semibold transition cursor-pointer ${
+                  activeTab === 'overview'
+                    ? 'bg-white text-[#15313b] shadow-xs'
+                    : 'text-white/85 hover:text-white hover:bg-white/10'
+                }`}
+              >
+                Overview
+              </button>
+              <button
+                onClick={() => setActiveTab('twin')}
+                className={`px-4 py-1.5 rounded-full text-xs font-semibold transition flex items-center gap-1.5 cursor-pointer ${
+                  activeTab === 'twin'
+                    ? 'bg-white text-[#15313b] shadow-xs'
+                    : 'text-white/85 hover:text-white hover:bg-white/10'
+                }`}
+              >
+                Digital Twin
+                {anomalyCount > 0 && (
+                  <span className="px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-rose-500 text-white">
+                    {anomalyCount}
+                  </span>
+                )}
+              </button>
+              <button
+                onClick={() => setActiveTab('simulator')}
+                className={`px-4 py-1.5 rounded-full text-xs font-semibold transition flex items-center gap-1.5 cursor-pointer ${
+                  activeTab === 'simulator'
+                    ? 'bg-white text-[#15313b] shadow-xs'
+                    : 'text-white/85 hover:text-white hover:bg-white/10'
+                }`}
+              >
+                <Sliders className="w-3.5 h-3.5" />
+                Simulator
+              </button>
+              <button
+                onClick={() => setActiveTab('analytics')}
+                className={`px-4 py-1.5 rounded-full text-xs font-semibold transition flex items-center gap-1.5 cursor-pointer ${
+                  activeTab === 'analytics'
+                    ? 'bg-white text-[#15313b] shadow-xs'
+                    : 'text-white/85 hover:text-white hover:bg-white/10'
+                }`}
+              >
+                <BarChart3 className="w-3.5 h-3.5" />
+                Analytics
+              </button>
+              <button
+                onClick={() => setActiveTab('maintenance')}
+                className={`px-4 py-1.5 rounded-full text-xs font-semibold transition flex items-center gap-1.5 cursor-pointer ${
+                  activeTab === 'maintenance'
+                    ? 'bg-white text-[#15313b] shadow-xs'
+                    : 'text-white/85 hover:text-white hover:bg-white/10'
+                }`}
+              >
+                <Wrench className="w-3.5 h-3.5" />
+                Repairs &amp; Staff
+              </button>
+            </nav>
+
+            {/* Right Action Controls */}
+            <div className="flex items-center gap-2">
+              <button
+                onClick={() => {
+                  setLiveSim((v) => {
+                    const next = !v;
+                    if (next) {
+                      setAlertDismissed(false);
+                      if (anomalyCount > 0 && !alarmMuted) {
+                        playAnomalyAlarm();
+                      }
+                    }
+                    return next;
+                  });
+                }}
+                className={`px-3.5 py-1.5 rounded-full text-xs font-semibold transition flex items-center gap-1.5 border cursor-pointer ${
+                  liveSim
+                    ? 'bg-emerald-400 text-[#0f2930] border-emerald-300 shadow-xs'
+                    : 'bg-white/10 text-white border-white/20 hover:bg-white/20'
+                }`}
+              >
+                <span className={`w-2 h-2 rounded-full ${liveSim ? 'bg-[#0f2930] animate-ping' : 'bg-emerald-300 animate-pulse'}`} />
+                {liveSim ? 'Stress Sim: ON' : 'Stream: Live'}
+              </button>
+
+              <button
+                onClick={() => {
+                  setAlarmMuted((prev) => {
+                    const next = !prev;
+                    if (next) {
+                      stopAnomalyAlarm();
+                    } else if (anomalyCount > 0) {
+                      playAnomalyAlarm();
+                    }
+                    return next;
+                  });
+                }}
+                className={`px-3.5 py-1.5 rounded-full text-xs font-semibold transition flex items-center gap-1.5 cursor-pointer ${
+                  alarmMuted
+                    ? 'bg-white/10 text-white/75 border border-white/20 hover:bg-white/20'
+                    : anomalyCount > 0
+                      ? 'bg-white text-[#15313b] shadow-xs'
+                      : 'bg-white/15 text-white border border-white/20'
+                }`}
+              >
+                {alarmMuted ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
+                {alarmMuted ? 'Muted' : 'Alarm ON'}
+              </button>
+            </div>
+          </header>
+        </div>
+      </div>
+
+      {/* Main Content Area (Separated Below the Sticky Navbar) */}
+      <main className="max-w-[1680px] mx-auto px-4 sm:px-6 lg:px-8 pt-5 space-y-5">
+        {/* Live Dataset Status Strip */}
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-black/20 border border-white/15 text-[11px] font-medium text-teal-50">
+            <span className="w-1.5 h-1.5 rounded-full bg-emerald-300 animate-pulse" />
+            Live • Bosch 2 kHz CNC Dataset ({selectedMachine?.bosch_meta?.source_file || 'M01–M03'})
+          </div>
+          <span className="text-[11px] text-teal-100/75 font-medium">
+            Polling interval: 3s · Edge ML Active
+          </span>
+        </div>
+
+        {/* 4 Compact White KPI Stat Cards */}
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+          {/* Card 1: Total CNC Assets */}
+          <div className="velora-white-kpi px-3.5 py-2.5 flex flex-col justify-between">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-1.5 text-slate-600 text-[11px] font-semibold">
+                <span className="p-1 rounded-md bg-[#e6f2f4] text-[#1e5461]">
+                  <Activity className="w-3 h-3" />
+                </span>
+                Total CNC Assets
+              </div>
+              <span className="px-2 py-0.5 rounded-full bg-[#e6f2f4] text-[9px] font-bold text-[#1e5461]">
+                Active Cells
+              </span>
+            </div>
+            <div className="flex items-baseline justify-between mt-1.5">
+              <div>
+                <span className="text-xl sm:text-2xl font-bold text-[#0f2930] tabular-nums">
+                  {data.kpis.total_machines}
+                </span>
+                <span className="text-[11px] text-slate-500 font-medium ml-1">machines</span>
+              </div>
+              <div className="flex items-end gap-0.5 h-4">
+                {[45, 70, 55, 85, 65, 95, 80].map((h, idx) => (
+                  <span key={idx} style={{ height: `${h}%` }} className="w-1 rounded-full bg-[#2c6672]/75" />
+                ))}
+              </div>
             </div>
           </div>
 
-          <nav className="flex flex-wrap gap-1 bg-stone-100 p-1 rounded-lg border border-stone-200">
-            <button
-              onClick={() => setActiveTab('overview')}
-              className={`px-3.5 py-1.5 rounded-md text-xs font-semibold transition ${
-                activeTab === 'overview' ? 'bg-zinc-900 text-white shadow-2xs' : 'text-stone-600 hover:text-zinc-900'
-              }`}
-            >
-              Live Monitor
-            </button>
-            <button
-              onClick={() => setActiveTab('twin')}
-              className={`px-3.5 py-1.5 rounded-md text-xs font-semibold transition flex items-center gap-1.5 ${
-                activeTab === 'twin' ? 'bg-zinc-900 text-white shadow-2xs' : 'text-stone-600 hover:text-zinc-900'
-              }`}
-            >
-              Digital Twin
-              {anomalyCount > 0 && (
-                <span className="px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-red-600 text-white">
-                  {anomalyCount}
+          {/* Card 2: Fleet Health Rate */}
+          <div className="velora-white-kpi px-3.5 py-2.5 flex flex-col justify-between">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-1.5 text-slate-600 text-[11px] font-semibold">
+                <span className="p-1 rounded-md bg-[#e6f5f2] text-[#176b5b]">
+                  <CheckCircle2 className="w-3 h-3" />
                 </span>
-              )}
-            </button>
-            <button
-              onClick={() => setActiveTab('simulator')}
-              className={`px-3.5 py-1.5 rounded-md text-xs font-semibold transition flex items-center gap-1.5 ${
-                activeTab === 'simulator' ? 'bg-zinc-900 text-white shadow-2xs' : 'text-stone-600 hover:text-zinc-900'
-              }`}
-            >
-              <Sliders className="w-3.5 h-3.5" />
-              "What If?" Simulator
-            </button>
-            <button
-              onClick={() => setActiveTab('analytics')}
-              className={`px-3.5 py-1.5 rounded-md text-xs font-semibold transition flex items-center gap-1.5 ${
-                activeTab === 'analytics' ? 'bg-zinc-900 text-white shadow-2xs' : 'text-stone-600 hover:text-zinc-900'
-              }`}
-            >
-              <BarChart3 className="w-3.5 h-3.5" />
-              Reports &amp; Analytics
-            </button>
-            <button
-              onClick={() => setActiveTab('maintenance')}
-              className={`px-3.5 py-1.5 rounded-md text-xs font-semibold transition flex items-center gap-1.5 ${
-                activeTab === 'maintenance' ? 'bg-zinc-900 text-white shadow-2xs' : 'text-stone-600 hover:text-zinc-900'
-              }`}
-            >
-              <Wrench className="w-3.5 h-3.5" />
-              Repairs &amp; Logs
-            </button>
-            <button
-              onClick={() => {
-                setLiveSim((v) => {
-                  const next = !v;
-                  if (next) {
-                    setAlertDismissed(false);
-                    if (anomalyCount > 0 && !alarmMuted) {
-                      playAnomalyAlarm();
-                    }
-                  }
-                  return next;
-                });
-              }}
-              title="Simulates dataset-derived sensor drift every 2 seconds for the selected machine"
-              className={`px-3 py-1.5 rounded-md text-xs font-semibold transition flex items-center gap-1.5 cursor-pointer ${
-                liveSim ? 'bg-emerald-600 text-white shadow-2xs' : 'text-stone-600 hover:text-zinc-900'
-              }`}
-            >
-              <span className={`w-2 h-2 rounded-full ${liveSim ? 'bg-white animate-pulse' : 'bg-stone-400'}`} />
-              {liveSim ? '2s Sim: ON' : '2s Sim: OFF'}
-            </button>
-            <button
-              onClick={() => {
-                setAlarmMuted((prev) => {
-                  const next = !prev;
-                  if (next) {
-                    stopAnomalyAlarm();
-                  } else if (anomalyCount > 0) {
-                    playAnomalyAlarm();
-                  }
-                  return next;
-                });
-              }}
-              title={alarmMuted ? 'Unmute anomaly alarm sound' : 'Mute anomaly alarm sound'}
-              className={`px-3 py-1.5 rounded-md text-xs font-semibold transition flex items-center gap-1.5 cursor-pointer ${
-                alarmMuted
-                  ? 'bg-stone-200 text-stone-600 hover:text-zinc-900'
-                  : anomalyCount > 0
-                    ? 'bg-red-600 text-white animate-pulse'
-                    : 'text-stone-600 hover:text-zinc-900'
-              }`}
-            >
-              {alarmMuted ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
-              {alarmMuted ? 'Alarm Muted' : 'Alarm ON'}
-            </button>
-          </nav>
-        </div>
-      </header>
+                Fleet Health Rate
+              </div>
+              <span className="px-2 py-0.5 rounded-full bg-[#e6f5f2] text-[9px] font-bold text-[#176b5b]">
+                {data.kpis.healthy} nominal
+              </span>
+            </div>
+            <div className="flex items-baseline justify-between mt-1.5">
+              <div>
+                <span className="text-xl sm:text-2xl font-bold text-[#0f2930] tabular-nums">
+                  {data.kpis.healthy_percentage}%
+                </span>
+                <span className="text-[11px] text-slate-500 font-medium ml-1">healthy</span>
+              </div>
+              <div className="flex items-end gap-0.5 h-4">
+                {[60, 75, 80, 70, 90, 85, 100].map((h, idx) => (
+                  <span key={idx} style={{ height: `${h}%` }} className="w-1 rounded-full bg-emerald-500/75" />
+                ))}
+              </div>
+            </div>
+          </div>
 
-      <main className="max-w-[1680px] mx-auto px-4 sm:px-6 lg:px-8 pt-6 space-y-6">
+          {/* Card 3: Early Drift Warnings */}
+          <div className="velora-white-kpi px-3.5 py-2.5 flex flex-col justify-between">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-1.5 text-slate-600 text-[11px] font-semibold">
+                <span className="p-1 rounded-md bg-[#fdf3e3] text-[#a36114]">
+                  <AlertTriangle className="w-3 h-3" />
+                </span>
+                Early Drift Warnings
+              </div>
+              <span className="px-2 py-0.5 rounded-full bg-[#fdf3e3] text-[9px] font-bold text-[#a36114]">
+                Monitor
+              </span>
+            </div>
+            <div className="flex items-baseline justify-between mt-1.5">
+              <div>
+                <span className="text-xl sm:text-2xl font-bold text-[#0f2930] tabular-nums">
+                  {String(data.kpis.warning).padStart(2, '0')}
+                </span>
+                <span className="text-[11px] text-slate-500 font-medium ml-1">flagged</span>
+              </div>
+              <div className="flex items-end gap-0.5 h-4">
+                {[30, 50, 40, 65, 55, 70, 45].map((h, idx) => (
+                  <span key={idx} style={{ height: `${h}%` }} className="w-1 rounded-full bg-amber-400/85" />
+                ))}
+              </div>
+            </div>
+          </div>
+
+          {/* Card 4: Critical Alerts */}
+          <div className="velora-white-kpi px-3.5 py-2.5 flex flex-col justify-between">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-1.5 text-slate-600 text-[11px] font-semibold">
+                <span className="p-1 rounded-md bg-[#fdecec] text-[#b4232c]">
+                  <XCircle className="w-3 h-3" />
+                </span>
+                Critical Alerts
+              </div>
+              <span className="px-2 py-0.5 rounded-full bg-[#fdecec] text-[9px] font-bold text-[#b4232c]">
+                {data.kpis.critical > 0 ? `${data.kpis.critical} urgent` : '0 urgent'}
+              </span>
+            </div>
+            <div className="flex items-baseline justify-between mt-1.5">
+              <div>
+                <span className="text-xl sm:text-2xl font-bold text-[#0f2930] tabular-nums">
+                  {String(data.kpis.critical).padStart(2, '0')}
+                </span>
+                <span className="text-[11px] text-slate-500 font-medium ml-1">open</span>
+              </div>
+              <div className="flex items-end gap-0.5 h-4">
+                {[20, 40, 85, 60, 95, 75, 90].map((h, idx) => (
+                  <span key={idx} style={{ height: `${h}%` }} className="w-1 rounded-full bg-rose-500/80" />
+                ))}
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* Distinct Rose-Coral Live Anomaly Alert Banner */}
         {(() => {
           const anomalousMachines = data.machines.filter(
             (m: any) => m.analysis?.is_anomaly || m.analysis?.status !== 'Healthy'
@@ -342,19 +478,19 @@ export default function App() {
           if (alertDismissed || (anomalousMachines.length === 0 && !simIsAnomaly)) return null;
 
           return (
-            <div className="bg-gradient-to-r from-red-600 via-red-600 to-rose-700 text-white rounded-xl px-5 py-3.5 shadow-lg border border-red-800 flex flex-wrap items-center justify-between gap-4">
+            <div className="bg-gradient-to-r from-[#fff1f2] via-[#ffe4e6] to-[#fecdd3] text-rose-950 rounded-2xl px-5 py-3.5 shadow-md border-2 border-rose-300 flex flex-wrap items-center justify-between gap-4">
               <div className="flex items-center gap-3.5">
-                <div className="p-2 rounded-lg bg-red-800/70 border border-red-400/40 animate-pulse">
-                  <AlertTriangle className="w-5 h-5 text-white" />
+                <div className="p-2.5 rounded-xl bg-rose-600 text-white shadow-xs animate-pulse">
+                  <AlertTriangle className="w-5 h-5" />
                 </div>
                 <div>
                   <div className="flex items-center gap-2">
-                    <span className="inline-block w-2 h-2 rounded-full bg-white animate-ping" />
-                    <p className="text-sm font-bold tracking-wide uppercase">
-                      Anomaly Detected
+                    <span className="inline-block w-2 h-2 rounded-full bg-rose-600 animate-ping" />
+                    <p className="text-xs font-extrabold tracking-wider uppercase text-rose-800">
+                      Live Anomaly Alert
                     </p>
                   </div>
-                  <div className="flex flex-wrap items-center gap-1.5 mt-1">
+                  <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
                     {anomalousMachines.map((m: any) => (
                       <button
                         key={m.id}
@@ -362,8 +498,7 @@ export default function App() {
                           setShowInspectList(false);
                           handleOpenDigitalTwin(m.id);
                         }}
-                        title={`Inspect ${m.id} in Digital Twin`}
-                        className="px-2 py-0.5 rounded bg-red-900/60 hover:bg-red-950 border border-red-400/30 text-xs font-semibold text-red-50 transition cursor-pointer"
+                        className="px-2.5 py-0.5 rounded-full bg-white hover:bg-rose-50 border border-rose-300 text-xs font-semibold text-rose-900 shadow-2xs transition cursor-pointer"
                       >
                         {m.id} · {m.analysis?.status || 'Anomaly'}
                       </button>
@@ -371,7 +506,7 @@ export default function App() {
                     {simIsAnomaly && (
                       <button
                         onClick={() => setActiveTab('simulator')}
-                        className="px-2 py-0.5 rounded bg-amber-500/30 hover:bg-amber-500/50 border border-amber-300/40 text-xs font-semibold text-amber-50 transition cursor-pointer"
+                        className="px-2.5 py-0.5 rounded-full bg-amber-100 hover:bg-amber-200/80 border border-amber-300 text-xs font-semibold text-amber-900 transition cursor-pointer"
                       >
                         Simulator · {simResult.status || 'Anomaly'}
                       </button>
@@ -379,26 +514,27 @@ export default function App() {
                   </div>
                 </div>
               </div>
+
               <div className="flex items-center gap-2 relative">
                 {anomalousMachines.length === 1 && (
                   <button
                     onClick={() => handleOpenDigitalTwin(anomalousMachines[0].id)}
-                    className="px-3.5 py-1.5 rounded-lg bg-white text-red-700 text-xs font-bold hover:bg-red-50 shadow-xs transition cursor-pointer"
+                    className="px-4 py-1.5 rounded-full bg-rose-600 text-white text-xs font-bold hover:bg-rose-700 shadow-xs transition cursor-pointer"
                   >
-                    Inspect {anomalousMachines[0].id}
+                    Inspect {anomalousMachines[0].id} →
                   </button>
                 )}
                 {anomalousMachines.length > 1 && (
                   <div className="relative">
                     <button
                       onClick={() => setShowInspectList((v) => !v)}
-                      className="px-3.5 py-1.5 rounded-lg bg-white text-red-700 text-xs font-bold hover:bg-red-50 shadow-xs transition cursor-pointer"
+                      className="px-4 py-1.5 rounded-full bg-rose-600 text-white text-xs font-bold hover:bg-rose-700 shadow-xs transition cursor-pointer"
                     >
                       Inspect ({anomalousMachines.length})
                     </button>
                     {showInspectList && (
-                      <div className="absolute right-0 mt-2 w-64 bg-white text-zinc-900 rounded-xl shadow-xl border border-red-200 py-1.5 z-50">
-                        <div className="px-3 py-1.5 border-b border-stone-100 text-[11px] font-bold uppercase tracking-wider text-stone-500">
+                      <div className="absolute right-0 mt-2 w-64 bg-white text-slate-900 rounded-2xl shadow-xl border border-rose-200 py-1.5 z-50">
+                        <div className="px-3 py-1.5 border-b border-slate-100 text-[11px] font-bold uppercase tracking-wider text-rose-700">
                           Anomalous Machines
                         </div>
                         <div className="max-h-60 overflow-y-auto">
@@ -409,13 +545,13 @@ export default function App() {
                                 setShowInspectList(false);
                                 handleOpenDigitalTwin(m.id);
                               }}
-                              className="w-full text-left px-3 py-2 hover:bg-red-50 flex items-center justify-between gap-2 text-xs transition cursor-pointer"
+                              className="w-full text-left px-3 py-2 hover:bg-rose-50 flex items-center justify-between gap-2 text-xs transition cursor-pointer"
                             >
                               <div>
-                                <span className="font-bold text-zinc-900">{m.id}</span>
-                                <span className="text-stone-500 ml-1.5">{m.name}</span>
+                                <span className="font-bold text-slate-900">{m.id}</span>
+                                <span className="text-slate-500 ml-1.5">{m.name}</span>
                               </div>
-                              <span className="px-1.5 py-0.5 rounded bg-red-100 text-red-700 font-semibold text-[10px]">
+                              <span className="px-2 py-0.5 rounded-full bg-rose-100 text-rose-700 font-semibold text-[10px]">
                                 {m.analysis?.status || 'Anomaly'}
                               </span>
                             </button>
@@ -432,7 +568,7 @@ export default function App() {
                     setAlertDismissed(true);
                   }}
                   title="Dismiss alert"
-                  className="p-1.5 rounded-lg hover:bg-red-800/70 text-white transition cursor-pointer"
+                  className="p-1.5 rounded-full hover:bg-rose-200/70 text-rose-800 transition cursor-pointer"
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -440,43 +576,6 @@ export default function App() {
             </div>
           );
         })()}
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-          <div className="bg-white border border-stone-200 rounded-xl p-4">
-            <div className="flex justify-between items-center text-stone-500 text-xs font-medium">
-              <span>Total Assets Monitored</span>
-              <Activity className="w-4 h-4 text-zinc-800" />
-            </div>
-            <div className="text-2xl font-bold text-zinc-900 mt-2 tabular-nums">{data.kpis.total_machines}</div>
-            <div className="text-xs text-stone-500 mt-1">CNC & Precision Cells</div>
-          </div>
-
-          <div className="bg-white border border-stone-200 rounded-xl p-4">
-            <div className="flex justify-between items-center text-stone-500 text-xs font-medium">
-              <span>Healthy Machines</span>
-              <CheckCircle2 className="w-4 h-4 text-green-600" />
-            </div>
-            <div className="text-2xl font-bold text-green-600 mt-2 tabular-nums">{data.kpis.healthy}</div>
-            <div className="text-xs text-stone-500 mt-1">Operating in nominal band</div>
-          </div>
-
-          <div className="bg-white border border-stone-200 rounded-xl p-4">
-            <div className="flex justify-between items-center text-stone-500 text-xs font-medium">
-              <span>Warning State</span>
-              <AlertTriangle className="w-4 h-4 text-yellow-600" />
-            </div>
-            <div className="text-2xl font-bold text-yellow-600 mt-2 tabular-nums">{data.kpis.warning}</div>
-            <div className="text-xs text-stone-500 mt-1">Early drift / anomaly flagged</div>
-          </div>
-
-          <div className="bg-white border border-stone-200 rounded-xl p-4">
-            <div className="flex justify-between items-center text-stone-500 text-xs font-medium">
-              <span>Critical Priority</span>
-              <XCircle className="w-4 h-4 text-red-600" />
-            </div>
-            <div className="text-2xl font-bold text-red-600 mt-2 tabular-nums">{data.kpis.critical}</div>
-            <div className="text-xs text-stone-500 mt-1">Immediate inspection required</div>
-          </div>
-        </div>
 
         {activeTab === 'overview' && (
           <OverviewTab
