@@ -5,7 +5,10 @@ import {
   BarChart3,
   CheckCircle2,
   Cpu,
+  HardHat,
+  LogOut,
   RefreshCw,
+  ShieldCheck,
   Sliders,
   Volume2,
   VolumeX,
@@ -14,6 +17,8 @@ import {
   XCircle,
 } from 'lucide-react';
 import { playAnomalyAlarm, stopAnomalyAlarm } from './utils/alarmSound';
+import LoginPage from './components/LoginPage';
+import type { AuthSession } from './components/LoginPage';
 import OverviewTab from './components/OverviewTab';
 import DigitalTwinCanvas from './components/DigitalTwinCanvas';
 import SimulatorTab from './components/SimulatorTab';
@@ -23,6 +28,15 @@ import ReportsAnalyticsTab from './components/ReportsAnalyticsTab';
 const API_BASE = import.meta.env.VITE_API_URL || 'http://127.0.0.1:8000';
 
 export default function App() {
+  const [auth, setAuth] = useState<AuthSession | null>(() => {
+    try {
+      const saved = localStorage.getItem('sentinova_auth');
+      return saved ? JSON.parse(saved) : null;
+    } catch {
+      return null;
+    }
+  });
+
   const [data, setData] = useState<any>(null);
   const [selectedMachineId, setSelectedMachineId] = useState<string>('M01');
   const [activeTab, setActiveTab] = useState<'overview' | 'twin' | 'simulator' | 'analytics' | 'maintenance'>('overview');
@@ -49,6 +63,19 @@ export default function App() {
   const prevAnomaliesRef = useRef<Set<string>>(new Set());
   const prevSimAnomalyRef = useRef<boolean>(false);
 
+  const handleLogin = (session: AuthSession) => {
+    localStorage.setItem('sentinova_auth', JSON.stringify(session));
+    setAuth(session);
+    setActiveTab('overview');
+  };
+
+  const handleLogout = () => {
+    stopAnomalyAlarm();
+    setLiveSim(false);
+    localStorage.removeItem('sentinova_auth');
+    setAuth(null);
+  };
+
   const showToast = (msg: string) => {
     setToast(msg);
     setTimeout(() => setToast(''), 3500);
@@ -74,15 +101,16 @@ export default function App() {
   }, [notepad]);
 
   useEffect(() => {
+    if (!auth) return;
     fetchDashboard();
     const pollInterval = setInterval(() => {
       fetchDashboard();
     }, 3000);
     return () => clearInterval(pollInterval);
-  }, []);
+  }, [auth]);
 
   useEffect(() => {
-    if (!liveSim || !data) return;
+    if (!auth || !liveSim || !data) return;
     const interval = setInterval(async () => {
       const m = data.machines.find((item: any) => item.id === selectedMachineId) || data.machines[0];
       if (!m) return;
@@ -108,10 +136,10 @@ export default function App() {
       }
     }, 2000);
     return () => clearInterval(interval);
-  }, [liveSim, selectedMachineId, data]);
+  }, [auth, liveSim, selectedMachineId, data]);
 
   useEffect(() => {
-    if (!data?.machines) return;
+    if (!auth || !data?.machines) return;
     const currentAnomalies = data.machines.filter(
       (m: any) => m.analysis?.is_anomaly || m.analysis?.status !== 'Healthy'
     );
@@ -128,9 +156,10 @@ export default function App() {
     }
 
     prevAnomaliesRef.current = currentIds;
-  }, [data, alarmMuted]);
+  }, [auth, data, alarmMuted]);
 
   useEffect(() => {
+    if (!auth) return;
     const simIsAnomaly = Boolean(
       simResult && (simResult.is_anomaly || (simResult.status && simResult.status !== 'Healthy'))
     );
@@ -141,7 +170,7 @@ export default function App() {
       }
     }
     prevSimAnomalyRef.current = simIsAnomaly;
-  }, [simResult, alarmMuted]);
+  }, [auth, simResult, alarmMuted]);
 
   const runSimulation = async (sensorsToTest = simSensors) => {
     const res = await fetch(`${API_BASE}/api/simulate`, {
@@ -154,10 +183,16 @@ export default function App() {
   };
 
   useEffect(() => {
-    if (activeTab === 'simulator' && !simResult) {
+    if (auth && activeTab === 'simulator' && !simResult) {
       runSimulation();
     }
-  }, [activeTab]);
+  }, [auth, activeTab]);
+
+  if (!auth) {
+    return <LoginPage onLogin={handleLogin} />;
+  }
+
+  const isManager = auth.role === 'manager';
 
   if (loading) {
     return (
@@ -175,12 +210,20 @@ export default function App() {
           <XCircle className="w-8 h-8 text-rose-600 mx-auto" />
           <h2 className="text-base font-bold">Backend Connection Error</h2>
           <p className="text-xs text-slate-600">{fetchError || 'Could not load facility telemetry.'}</p>
-          <button
-            onClick={fetchDashboard}
-            className="px-4 py-2 rounded-full bg-[#244a57] text-white text-xs font-semibold hover:bg-[#355e6b] cursor-pointer"
-          >
-            Retry Connection
-          </button>
+          <div className="flex items-center justify-center gap-2">
+            <button
+              onClick={fetchDashboard}
+              className="px-4 py-2 rounded-full bg-[#244a57] text-white text-xs font-semibold hover:bg-[#355e6b] cursor-pointer"
+            >
+              Retry Connection
+            </button>
+            <button
+              onClick={handleLogout}
+              className="px-4 py-2 rounded-full bg-slate-100 text-slate-700 text-xs font-semibold hover:bg-slate-200 cursor-pointer"
+            >
+              Switch Role
+            </button>
+          </div>
         </div>
       </div>
     );
@@ -219,12 +262,12 @@ export default function App() {
               <div>
                 <h1 className="text-base font-bold tracking-tight leading-none text-white">SentiNova AI</h1>
                 <span className="text-[10px] uppercase tracking-widest text-teal-200/80 font-medium">
-                  Industrial CNC OS
+                  {isManager ? 'Manager Console' : 'Operator Console'}
                 </span>
               </div>
             </div>
 
-            {/* Translucent Pill Nav */}
+            {/* Translucent Pill Nav (Role-Aware) */}
             <nav className="flex flex-wrap items-center gap-1 bg-white/10 p-1 rounded-full border border-white/15">
               <button
                 onClick={() => setActiveTab('overview')}
@@ -262,54 +305,61 @@ export default function App() {
                 <Sliders className="w-3.5 h-3.5" />
                 Simulator
               </button>
-              <button
-                onClick={() => setActiveTab('analytics')}
-                className={`px-4 py-1.5 rounded-full text-xs font-semibold transition flex items-center gap-1.5 cursor-pointer ${
-                  activeTab === 'analytics'
-                    ? 'bg-white text-[#15313b] shadow-xs'
-                    : 'text-white/85 hover:text-white hover:bg-white/10'
-                }`}
-              >
-                <BarChart3 className="w-3.5 h-3.5" />
-                Analytics
-              </button>
-              <button
-                onClick={() => setActiveTab('maintenance')}
-                className={`px-4 py-1.5 rounded-full text-xs font-semibold transition flex items-center gap-1.5 cursor-pointer ${
-                  activeTab === 'maintenance'
-                    ? 'bg-white text-[#15313b] shadow-xs'
-                    : 'text-white/85 hover:text-white hover:bg-white/10'
-                }`}
-              >
-                <Wrench className="w-3.5 h-3.5" />
-                Repairs &amp; Staff
-              </button>
+
+              {isManager && (
+                <>
+                  <button
+                    onClick={() => setActiveTab('analytics')}
+                    className={`px-4 py-1.5 rounded-full text-xs font-semibold transition flex items-center gap-1.5 cursor-pointer ${
+                      activeTab === 'analytics'
+                        ? 'bg-white text-[#15313b] shadow-xs'
+                        : 'text-white/85 hover:text-white hover:bg-white/10'
+                    }`}
+                  >
+                    <BarChart3 className="w-3.5 h-3.5" />
+                    Analytics
+                  </button>
+                  <button
+                    onClick={() => setActiveTab('maintenance')}
+                    className={`px-4 py-1.5 rounded-full text-xs font-semibold transition flex items-center gap-1.5 cursor-pointer ${
+                      activeTab === 'maintenance'
+                        ? 'bg-white text-[#15313b] shadow-xs'
+                        : 'text-white/85 hover:text-white hover:bg-white/10'
+                    }`}
+                  >
+                    <Wrench className="w-3.5 h-3.5" />
+                    Repairs &amp; Staff
+                  </button>
+                </>
+              )}
             </nav>
 
-            {/* Right Action Controls */}
+            {/* Right Action Controls + Active Role Badge */}
             <div className="flex items-center gap-2">
-              <button
-                onClick={() => {
-                  setLiveSim((v) => {
-                    const next = !v;
-                    if (next) {
-                      setAlertDismissed(false);
-                      if (anomalyCount > 0 && !alarmMuted) {
-                        playAnomalyAlarm();
+              {isManager && (
+                <button
+                  onClick={() => {
+                    setLiveSim((v) => {
+                      const next = !v;
+                      if (next) {
+                        setAlertDismissed(false);
+                        if (anomalyCount > 0 && !alarmMuted) {
+                          playAnomalyAlarm();
+                        }
                       }
-                    }
-                    return next;
-                  });
-                }}
-                className={`px-3.5 py-1.5 rounded-full text-xs font-semibold transition flex items-center gap-1.5 border cursor-pointer ${
-                  liveSim
-                    ? 'bg-emerald-400 text-[#0f2930] border-emerald-300 shadow-xs'
-                    : 'bg-white/10 text-white border-white/20 hover:bg-white/20'
-                }`}
-              >
-                <span className={`w-2 h-2 rounded-full ${liveSim ? 'bg-[#0f2930] animate-ping' : 'bg-emerald-300 animate-pulse'}`} />
-                {liveSim ? 'Stress Sim: ON' : 'Stream: Live'}
-              </button>
+                      return next;
+                    });
+                  }}
+                  className={`px-3.5 py-1.5 rounded-full text-xs font-semibold transition flex items-center gap-1.5 border cursor-pointer ${
+                    liveSim
+                      ? 'bg-emerald-400 text-[#0f2930] border-emerald-300 shadow-xs'
+                      : 'bg-white/10 text-white border-white/20 hover:bg-white/20'
+                  }`}
+                >
+                  <span className={`w-2 h-2 rounded-full ${liveSim ? 'bg-[#0f2930] animate-ping' : 'bg-emerald-300 animate-pulse'}`} />
+                  {liveSim ? 'Stress Sim: ON' : 'Stream: Live'}
+                </button>
+              )}
 
               <button
                 onClick={() => {
@@ -334,6 +384,28 @@ export default function App() {
                 {alarmMuted ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
                 {alarmMuted ? 'Muted' : 'Alarm ON'}
               </button>
+
+              {/* Active Session Pill & Logout */}
+              <div className="flex items-center gap-2 pl-2.5 pr-1.5 py-1 rounded-full bg-white/10 border border-white/15">
+                {isManager ? (
+                  <ShieldCheck className="w-3.5 h-3.5 text-emerald-300" />
+                ) : (
+                  <HardHat className="w-3.5 h-3.5 text-teal-200" />
+                )}
+                <div className="hidden sm:block text-left leading-tight">
+                  <p className="text-[11px] font-bold text-white">{auth.name}</p>
+                  <p className="text-[9px] text-teal-200/80 uppercase tracking-wider">
+                    {auth.role} · {auth.userId}
+                  </p>
+                </div>
+                <button
+                  onClick={handleLogout}
+                  title="Sign out"
+                  className="p-1.5 rounded-full bg-white/15 hover:bg-rose-500 text-white transition cursor-pointer"
+                >
+                  <LogOut className="w-3.5 h-3.5" />
+                </button>
+              </div>
             </div>
           </header>
         </div>
@@ -347,8 +419,8 @@ export default function App() {
             <span className="w-1.5 h-1.5 rounded-full bg-emerald-300 animate-pulse" />
             Live • Bosch 2 kHz CNC Dataset ({selectedMachine?.bosch_meta?.source_file || 'M01–M03'})
           </div>
-          <span className="text-[11px] text-teal-100/75 font-medium">
-            Polling interval: 3s · Edge ML Active
+          <span className="text-[11px] text-teal-100/85 font-medium">
+            {auth.shiftOrDept} · {isManager ? 'Full Supervisory Access' : 'Operator View'}
           </span>
         </div>
 
@@ -595,7 +667,13 @@ export default function App() {
             allMachines={data.machines}
             onSelectMachine={setSelectedMachineId}
             statusBadge={statusBadge}
-            onGoToRepairs={() => setActiveTab('maintenance')}
+            onGoToRepairs={() => {
+              if (isManager) {
+                setActiveTab('maintenance');
+              } else {
+                showToast('Repair dispatch requires Manager privileges.');
+              }
+            }}
           />
         )}
 
@@ -609,7 +687,7 @@ export default function App() {
           />
         )}
 
-        {activeTab === 'analytics' && (
+        {activeTab === 'analytics' && isManager && (
           <ReportsAnalyticsTab
             API_BASE={API_BASE}
             machines={data.machines}
@@ -618,7 +696,7 @@ export default function App() {
           />
         )}
 
-        {activeTab === 'maintenance' && (
+        {activeTab === 'maintenance' && isManager && (
           <MaintenanceTab
             data={data}
             selectedMachine={selectedMachine}
